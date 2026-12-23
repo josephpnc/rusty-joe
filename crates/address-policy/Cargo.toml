@@ -1,0 +1,18 @@
+[package]
+name = "address-policy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Parses addresses the same way browsers do. 2.5.9 fixes RUSTSEC-2026-0592.
+url = "2.5.9"
+
+[features]
+# Test builds only: lets the hostile test site on this Mac through. The app
+# refuses to start if it was built with this on.
+test-origin = []
+
+[lints.rust]
+unsafe_code = "forbid"

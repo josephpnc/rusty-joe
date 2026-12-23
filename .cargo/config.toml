@@ -1,0 +1,6 @@
+# Apple silicon only, macOS 26.4 or later (needed for WebKit's protection mode).
+[build]
+target = "aarch64-apple-darwin"
+
+[env]
+MACOSX_DEPLOYMENT_TARGET = { value = "26.4", force = true }

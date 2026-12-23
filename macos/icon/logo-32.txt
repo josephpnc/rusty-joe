@@ -1,0 +1,48 @@
+a #2A130B
+b #4A1F0E
+c #6E2C0F
+d #8F3D12
+e #C9C3BA
+f #6B645D
+g #1A1210
+h #F7F5F1
+i #857E76
+j #3E1C0C
+k #7A4524
+l #B7501B
+m #7A2E0C
+n #E08A4E
+o #FBEFE1
+
+....eeeeeeeeeeeeeeeeeeeeeeee....
+..eeaaaaaaaaaaaaaaaaaaaaaaaaee..
+.ebaaabaaabaaabaaabaaabaaabaaaf.
+.eaaaaaaaaaaagggggggggggaaaaaaf.
+eabababababaghhhhhhhhhhhgabababf
+ebabababababgheeeeeeeeeigbababaf
+eabababababagheeeeeeeeeigabababf
+ebabababababgheeeeeeeeeigbababaf
+ebbbbbbbbbbbghiiiieeeeeigbbbbbbf
+ebabbbabbbabbgggggheeeeigbabbbaf
+ebbbbbbbbbbbbbbobgheeeengbbbbbbf
+ebbbbbbbbbbbbbobbgheeeemgbbbbbbf
+ebbbcbbbcbbbcobbcgheenemgbbbcbbf
+ebbbbbbbbbbbbobbbgheelnmgbbbbbbf
+ebcbcbcbcbcbcbobcghnellmgbcbcbcf
+ebbcbbbcbbbcbbbobghlnllmgbbcbbbf
+ebcbcbggggggcbobcghllllmgbcbcbcf
+ecbcbghnhhhhggggggnllllmgcbcbcbf
+ebcccgnlneeekkkkkklllllmgbcccbcf
+ecbcbgnlleeejjjjjjlllllmgcbcbcbf
+eccccgnnlnnnjjjjjjlllllmgccccccf
+eccccgnlllnenjjjjllllllmgccccccf
+eccccgnlnlllnlnlnllllllmgccccccf
+eccccgnllnllnnnllllllllmgccccccf
+ecdcdgnlllllllnlllllelnmgcdcdcdf
+edcccgnlllnllnlllnlllllmgdcccdcf
+ecdcdcgnlllllnnllllnllmgdcdcdcdf
+edcdcdcgnmmmmmmmmmmmmmgdcdcdcdcf
+.edcdddcggggggggggggggdcdddcddf.
+.ecdcdcdcdcdcdcdcdcdcdcdcdcdcdf.
+..ffddddddddddddddddddddddddff..
+....ffffffffffffffffffffffff....

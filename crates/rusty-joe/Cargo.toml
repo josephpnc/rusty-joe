@@ -1,0 +1,109 @@
+[package]
+name = "rusty-joe"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# These tests run on the main thread, where WebKit insists on being.
+[[test]]
+name = "web_view"
+harness = false
+
+[[test]]
+name = "refusals"
+harness = false
+
+# Apple framework bindings, with only the classes the app uses switched on.
+[dependencies]
+address-policy = { path = "../address-policy" }
+objc2 = "0.6.5"
+# Lets WebKit hand its "allow or cancel" callback to Rust.
+block2 = "0.6.2"
+
+[dependencies.objc2-foundation]
+version = "0.3.2"
+default-features = false
+features = [
+    "std",
+    "NSArray",
+    "NSDictionary",
+    "NSError",
+    "NSEnumerator",
+    "NSGeometry",
+    "NSObject",
+    "NSProcessInfo",
+    "NSString",
+    "NSTimer",
+    "NSURL",
+    "NSURLRequest",
+]
+
+[dependencies.objc2-app-kit]
+version = "0.3.2"
+default-features = false
+features = [
+    "std",
+    "objc2-core-foundation",
+    "NSAccessibility",
+    "NSApplication",
+    "NSAttributedString",
+    "NSButton",
+    "NSColor",
+    "NSControl",
+    "NSFont",
+    "NSFontDescriptor",
+    "NSGraphics",
+    "NSMenu",
+    "NSMenuItem",
+    "NSParagraphStyle",
+    "NSResponder",
+    "NSRunningApplication",
+    "NSStringDrawing",
+    "NSText",
+    "NSTextField",
+    "NSUserInterfaceItemIdentification",
+    "NSView",
+    "NSWindow",
+    "NSWindowRestoration",
+    "NSWorkspace",
+]
+
+[dependencies.objc2-web-kit]
+version = "0.3.2"
+default-features = false
+features = [
+    "std",
+    "block2",
+    "objc2-app-kit",
+    "objc2-core-foundation",
+    "WKFrameInfo",
+    "WKNavigation",
+    "WKNavigationAction",
+    "WKNavigationDelegate",
+    "WKNavigationResponse",
+    "WKPreferences",
+    "WKSecurityOrigin",
+    "WKUIDelegate",
+    "WKWebView",
+    "WKWebViewConfiguration",
+    "WKWebpagePreferences",
+    "WKWebsiteDataStore",
+]
+
+# The tests may open the hostile test site that runs on this Mac.
+[dev-dependencies.address-policy]
+path = "../address-policy"
+features = ["test-origin"]
+
+# The tests also turn the run loop while a page loads.
+[dev-dependencies.objc2-foundation]
+version = "0.3.2"
+default-features = false
+features = ["NSDate", "NSRunLoop"]
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

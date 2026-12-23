@@ -1,0 +1,4 @@
+- brief and implementation plan: https://claude.ai/artifact/2RwVVehF7prgtgV5Hsgvdg#35c0af1a-e4db
+- UI design: https://claude.ai/artifact/71GrvK1a2vCnhfU46QVcni#page-dcb81aee8d83
+- security and simplicity are our top priority.
+- don't fix any bugs that you can't reproduce first.

@@ -1,0 +1,61 @@
+//! The web view itself: WebKit's own, with the right-click menu cut down and
+//! dropped files and links ignored.
+
+use objc2::runtime::AnyObject;
+use objc2::{MainThreadOnly, define_class};
+use objc2_app_kit::{NSMenu, NSResponder, NSUserInterfaceItemIdentification, NSView};
+use objc2_foundation::NSObject;
+use objc2_web_kit::WKWebView;
+
+/// The only right-click commands that stay, by the names WebKit gives them.
+/// Everything else goes, including downloads, new windows and the inspector.
+const SAFE_MENU_ITEMS: [&str; 3] = [
+    "WKMenuItemIdentifierCopy",
+    "WKMenuItemIdentifierPaste",
+    "WKMenuItemIdentifierReload",
+];
+
+define_class!(
+    // SAFETY: WKWebView allows subclassing, and PageView has no Drop.
+    #[unsafe(super(WKWebView, NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "RustyJoePageView"]
+    pub struct PageView;
+
+    // SAFETY: each method matches the AppKit method it overrides. The drag
+    // sender and the event are objects, and a drag operation is an NSUInteger.
+    impl PageView {
+        #[unsafe(method(willOpenMenu:withEvent:))]
+        fn will_open_menu(&self, menu: &NSMenu, _event: &AnyObject) {
+            keep_safe_items(menu);
+        }
+
+        /// Zero is "no operation": nothing dragged over the page is accepted.
+        #[unsafe(method(draggingEntered:))]
+        fn dragging_entered(&self, _sender: &AnyObject) -> usize {
+            0
+        }
+
+        #[unsafe(method(draggingUpdated:))]
+        fn dragging_updated(&self, _sender: &AnyObject) -> usize {
+            0
+        }
+
+        #[unsafe(method(performDragOperation:))]
+        fn perform_drag_operation(&self, _sender: &AnyObject) -> bool {
+            false
+        }
+    }
+);
+
+/// Removes every menu item that is not on the short list.
+pub fn keep_safe_items(menu: &NSMenu) {
+    for item in menu.itemArray().to_vec() {
+        let safe = item
+            .identifier()
+            .is_some_and(|name| SAFE_MENU_ITEMS.contains(&name.to_string().as_str()));
+        if !safe {
+            menu.removeItem(&item);
+        }
+    }
+}

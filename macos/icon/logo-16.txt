@@ -1,0 +1,25 @@
+a #4A1F0E
+b #F7F5F1
+c #C9C3BA
+d #7A2E0C
+e #1F0D06
+f #C4521C
+g #E08A4E
+h #FBEFE1
+
+..aaaaaaaaaaaa..
+.aaaaaabbbbbbaa.
+aaaaaaabccccdaaa
+aaaaaaadddccdaaa
+aaaaaahaaabcdaaa
+aaaaahaaaabcdaaa
+aaaaaahaaabcdaaa
+aabbaaaaaabcdaaa
+aabceeeeeebfdaaa
+aabfeeeeeebfdaaa
+aabfgeeeegffdaaa
+aaffffffffffdaaa
+aaafffgffffdaaaa
+aaaaddddddddaaaa
+.aaaaaaaaaaaaaa.
+..aaaaaaaaaaaa..

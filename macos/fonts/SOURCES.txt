@@ -1,0 +1,11 @@
+The design's two fonts, bundled into the app. Both are under the SIL Open Font
+License 1.1; the licence texts are beside this file. build.sh refuses any font
+file whose checksum is not in SHA256SUMS.
+
+Pixelify Sans (everything the browser says)
+  https://github.com/eifetx/Pixelify-Sans, fonts/ttf, fetched 23 December 2026
+
+JetBrains Mono NL (addresses)
+  https://github.com/JetBrains/JetBrainsMono, release v2.304
+  NL is the cut with no ligatures. An address must be shown letter by letter,
+  never with characters joined into one shape.
