@@ -182,10 +182,12 @@ impl Problem {
 #[derive(Clone)]
 struct State {
     screen: Screen,
-    /// The site being loaded or refused. A page on show is asked for its own.
+    /// The site being loaded or refused.
     host: String,
-    /// The site of the page on show, once WebKit has committed to it.
-    shown_host: Option<String>,
+    /// The address the page on show arrived at. WebKit's own "current address"
+    /// cannot stand in for it: that also names a load that has only been asked
+    /// for, and goes on naming it if the load is stopped before it starts.
+    shown: Option<Address>,
     /// Set while loading an address that was asked for as `http:`.
     http_host: Option<String>,
     /// The last address a load was started for, so a refusal can be retried.
@@ -199,6 +201,10 @@ pub struct Ivars {
     web_view: Retained<WKWebView>,
     chrome: Chrome,
     state: RefCell<State>,
+    /// The load the user asked for by typing an address, until it arrives or
+    /// fails. While the loading screen is up for it, the page underneath may
+    /// start no load of its own.
+    asked: RefCell<Option<Retained<WKNavigation>>>,
     timer: RefCell<Option<Retained<NSTimer>>>,
 }
 
@@ -226,9 +232,11 @@ define_class!(
 
         #[unsafe(method(goBack:))]
         fn go_back(&self, _sender: Option<&AnyObject>) {
+            // Whichever way, the user is no longer waiting for a typed address.
             if matches!(self.screen(), Screen::Refused(_)) {
                 self.settle();
             } else {
+                self.ivars().asked.take();
                 // SAFETY: a plain call with no arguments.
                 unsafe { self.ivars().web_view.goBack() };
             }
@@ -237,6 +245,7 @@ define_class!(
         #[unsafe(method(goForward:))]
         fn go_forward(&self, _sender: Option<&AnyObject>) {
             if !matches!(self.screen(), Screen::Refused(_)) {
+                self.ivars().asked.take();
                 // SAFETY: a plain call with no arguments.
                 unsafe { self.ivars().web_view.goForward() };
             }
@@ -258,7 +267,7 @@ define_class!(
                     self.refresh();
                 }
                 (Screen::Refused(problem), Some(address)) if problem.names_a_site() => {
-                    self.load(&address);
+                    self.load(&address, true);
                 }
                 _ => {}
             }
@@ -347,6 +356,17 @@ define_class!(
                 None => Target::NewWindow { clicked: kind == WKNavigationType::LinkActivated },
             };
             let url = url.map(|url| url.to_string()).unwrap_or_default();
+
+            // The page under the loading screen is being left for an address
+            // the user typed. Any load it starts now would cancel that one and
+            // keep the user where they are, so it gets no answer but "no".
+            let load = navigation::load_of(action);
+            let (waiting, asked) = self.waiting_for(load.as_deref());
+            if waiting && !asked && target != Target::Frame {
+                decision_handler.call((WKNavigationActionPolicy::Cancel, NonNull::from(preferences)));
+                return;
+            }
+
             // A link marked "download" is not a page, whatever its address.
             let decision = if download { Decision::Ignore } else { navigation::decide(&url, target) };
 
@@ -366,11 +386,13 @@ define_class!(
                     );
                 }
             }
-            // WebKit requires exactly one call, which every path above reaches.
+            // WebKit requires exactly one call: this one, or the early one above.
             decision_handler.call((policy, NonNull::from(preferences)));
             match decision {
                 Decision::Allow => {}
-                Decision::Open(address) => self.load(&address),
+                // Still the user's load if it was before, as when a redirect
+                // is swapped for its https form.
+                Decision::Open(address) => self.load(&address, asked),
                 Decision::Refuse(refusal) => self.refuse(Problem::from_page(&refusal)),
                 Decision::Ignore if download => self.note("Refused a download."),
                 Decision::Ignore if target != Target::Frame => self.note("Refused a pop-up."),
@@ -407,10 +429,11 @@ define_class!(
 
         #[unsafe(method(webView:didCommitNavigation:))]
         fn did_commit(&self, _web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            self.ivars().asked.take();
             let address = self.page_address();
             self.with(|state| {
                 state.screen = Screen::Page;
-                state.shown_host = address.as_ref().map(|address| address.host().to_owned());
+                state.shown = address.clone();
                 state.http_host = None;
                 state.note = None;
             });
@@ -430,9 +453,15 @@ define_class!(
         fn did_fail_to_start(
             &self,
             _web_view: &WKWebView,
-            _navigation: Option<&WKNavigation>,
+            navigation: Option<&WKNavigation>,
             error: &NSError,
         ) {
+            // An earlier load, pushed aside by the one the user is waiting for.
+            let (_, asked) = self.waiting_for(navigation);
+            if !asked && self.ivars().asked.borrow().is_some() {
+                return;
+            }
+            self.ivars().asked.take();
             let was_http = self.with(|state| state.http_host.as_deref() == Some(&*state.host));
             match problem_for_failure(error.code(), was_http) {
                 Some(problem) => self.refuse(problem),
@@ -448,6 +477,15 @@ define_class!(
 
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         fn process_did_terminate(&self, _web_view: &WKWebView) {
+            // The screen names the page that was on show, which is also the
+            // one Reload brings back. A load that was started and then given
+            // up must not lend its name to the crash.
+            self.ivars().asked.take();
+            self.with(|state| {
+                if let Some(shown) = state.shown.take() {
+                    state.host = shown.host().to_owned();
+                }
+            });
             self.refuse(Problem::Crashed);
         }
     }
@@ -477,7 +515,8 @@ impl State {
     /// the wrong domain. Any other load gets the loading screen, which covers
     /// the old page until the new one has arrived.
     fn while_loading(&self, host: &str) -> Screen {
-        if self.screen == Screen::Page && self.shown_host.as_deref() == Some(host) {
+        let shown_host = self.shown.as_ref().map(Address::host);
+        if self.screen == Screen::Page && shown_host == Some(host) {
             Screen::Page
         } else {
             Screen::Loading
@@ -489,12 +528,15 @@ impl Browser {
     /// Builds the browser, or says which security setting is missing. The
     /// caller must keep the result alive: the views only point back at it.
     pub fn new(mtm: MainThreadMarker, frame: NSRect) -> Result<Retained<Self>, &'static str> {
+        if !navigation::tells_loads_apart() {
+            return Err("this macOS cannot tell a page's loads from yours");
+        }
         let web_view = hardening::web_view(mtm, frame)?;
         let chrome = Chrome::new(mtm, &web_view, &freshness::current());
         let state = State {
             screen: Screen::Start,
             host: String::new(),
-            shown_host: None,
+            shown: None,
             http_host: None,
             last: None,
             note: None,
@@ -504,6 +546,7 @@ impl Browser {
             web_view,
             chrome,
             state: RefCell::new(state),
+            asked: RefCell::new(None),
             timer: RefCell::new(None),
         };
         let this = Self::alloc(mtm).set_ivars(ivars);
@@ -569,7 +612,7 @@ impl Browser {
     /// Opens what the user typed, or shows why not.
     pub fn open_typed(&self, text: &str) {
         match Address::from_typed(text) {
-            Ok(address) => self.load(&address),
+            Ok(address) => self.load(&address, true),
             Err(refusal) => {
                 if let Some(problem) = Problem::from_typed(&refusal) {
                     self.refuse(problem);
@@ -582,7 +625,20 @@ impl Browser {
         change(&mut self.ivars().state.borrow_mut())
     }
 
-    fn load(&self, address: &Address) {
+    /// Whether the user is in front of the loading screen, waiting for an
+    /// address they asked for, and whether `load` is that very load.
+    fn waiting_for(&self, load: Option<&WKNavigation>) -> (bool, bool) {
+        let asked = self.ivars().asked.borrow();
+        let same = match (asked.as_deref(), load) {
+            (Some(asked), Some(load)) => std::ptr::eq(asked, load),
+            _ => false,
+        };
+        (asked.is_some() && self.screen() == Screen::Loading, same)
+    }
+
+    /// Starts a load. `asked` says that the user asked for it, by typing the
+    /// address or trying it again, and not a page.
+    fn load(&self, address: &Address, asked: bool) {
         self.with(|state| {
             state.screen = state.while_loading(address.host());
             state.host = address.host().to_owned();
@@ -595,7 +651,8 @@ impl Browser {
             .address
             .setStringValue(&NSString::from_str(address.as_str()));
         self.refresh();
-        navigation::open(&self.ivars().web_view, address);
+        let load = navigation::open(&self.ivars().web_view, address);
+        *self.ivars().asked.borrow_mut() = load.filter(|_| asked);
     }
 
     /// WebKit has started on a page, or been redirected to another.
@@ -632,10 +689,9 @@ impl Browser {
 
     /// Back to whatever is really there: the page, or the start screen.
     fn settle(&self) {
-        // SAFETY: a plain getter with no arguments.
-        let has_page = unsafe { self.ivars().web_view.URL() }.is_some();
+        self.ivars().asked.take();
         self.with(|state| {
-            state.screen = if has_page {
+            state.screen = if state.shown.is_some() {
                 Screen::Page
             } else {
                 Screen::Start
@@ -653,8 +709,8 @@ impl Browser {
         unsafe { self.ivars().web_view.setPageZoom(zoom) };
     }
 
-    /// The address WebKit is showing or loading, if the policy accepts it. The
-    /// domain on show always comes from here, never from what was typed.
+    /// The address WebKit is showing, loading or has been asked for, if the
+    /// policy accepts it. Which of the three it is, WebKit does not say.
     fn page_address(&self) -> Option<Address> {
         // SAFETY: a plain getter with no arguments.
         let url = unsafe { self.ivars().web_view.URL() }?.absoluteString()?;
@@ -691,7 +747,9 @@ impl Browser {
                     Plate::Quiet,
                 )
             }
-            Screen::Page => match self.page_address() {
+            // The domain on show is the one the page arrived at, never one
+            // that was only typed or asked for.
+            Screen::Page => match &state.shown {
                 Some(address) if address.as_str().starts_with("https://") => {
                     let host = address.host().to_owned();
                     (
@@ -803,9 +861,17 @@ impl Browser {
         if self.screen() != Screen::Page || address.currentEditor().is_some() {
             return;
         }
-        if let Some(page) = self.page_address()
-            && address.stringValue().to_string() != page.as_str()
-        {
+        // A page can change its address but not its site. So an address on
+        // another site belongs to a load that has not arrived, and the bar
+        // keeps the one the page arrived at.
+        let Some(shown) = self.with(|state| state.shown.clone()) else {
+            return;
+        };
+        let page = match self.page_address() {
+            Some(page) if page.host() == shown.host() => page,
+            _ => shown,
+        };
+        if address.stringValue().to_string() != page.as_str() {
             address.setStringValue(&NSString::from_str(page.as_str()));
         }
     }

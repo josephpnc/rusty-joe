@@ -2,9 +2,11 @@
 
 use std::time::{Duration, Instant};
 
+use block2::DynBlock;
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2_foundation::{NSDate, NSPoint, NSRect, NSRunLoop, NSSize};
+use objc2::runtime::AnyObject;
+use objc2_foundation::{NSDate, NSError, NSPoint, NSRect, NSRunLoop, NSSize, NSString};
 use rusty_joe::browser::{Browser, Screen};
 
 pub fn browser(mtm: MainThreadMarker) -> Retained<Browser> {
@@ -49,4 +51,16 @@ pub fn address(browser: &Browser) -> String {
 pub fn idle(browser: &Browser) -> bool {
     // SAFETY: a plain getter with no arguments.
     browser.screen() != Screen::Loading && !unsafe { browser.web_view().isLoading() }
+}
+
+/// Runs a script in the page on show, as the page's own script would run.
+#[allow(dead_code)]
+pub fn run_script(browser: &Browser, script: &str) {
+    let no_answer: Option<&DynBlock<dyn Fn(*mut AnyObject, *mut NSError)>> = None;
+    // SAFETY: a valid string, and WebKit allows the answer to go unheard.
+    unsafe {
+        browser
+            .web_view()
+            .evaluateJavaScript_completionHandler(&NSString::from_str(script), no_answer);
+    }
 }

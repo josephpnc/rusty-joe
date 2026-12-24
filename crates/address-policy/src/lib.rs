@@ -11,7 +11,7 @@ const MAX_LENGTH: usize = 64 * 1024;
 
 /// Names that are reserved for the Mac itself or the network it sits on, so they
 /// never belong to a public site.
-const LOCAL_SUFFIXES: [&str; 4] = ["localhost", "local", "internal", "home.arpa"];
+pub const LOCAL_SUFFIXES: [&str; 4] = ["localhost", "local", "internal", "home.arpa"];
 
 /// The one address test builds may open without encryption: the hostile test
 /// site on this Mac. Ordinary builds refuse it like any other local address.

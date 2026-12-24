@@ -27,12 +27,14 @@ default-features = false
 features = [
     "std",
     "NSArray",
+    "NSDate",
     "NSDictionary",
     "NSError",
     "NSEnumerator",
     "NSGeometry",
     "NSObject",
     "NSProcessInfo",
+    "NSRunLoop",
     "NSString",
     "NSTimer",
     "NSURL",
@@ -77,6 +79,8 @@ features = [
     "block2",
     "objc2-app-kit",
     "objc2-core-foundation",
+    "WKContentRuleList",
+    "WKContentRuleListStore",
     "WKFrameInfo",
     "WKNavigation",
     "WKNavigationAction",
@@ -85,6 +89,7 @@ features = [
     "WKPreferences",
     "WKSecurityOrigin",
     "WKUIDelegate",
+    "WKUserContentController",
     "WKWebView",
     "WKWebViewConfiguration",
     "WKWebpagePreferences",
@@ -95,12 +100,6 @@ features = [
 [dev-dependencies.address-policy]
 path = "../address-policy"
 features = ["test-origin"]
-
-# The tests also turn the run loop while a page loads.
-[dev-dependencies.objc2-foundation]
-version = "0.3.2"
-default-features = false
-features = ["NSDate", "NSRunLoop"]
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

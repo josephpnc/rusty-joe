@@ -10,8 +10,9 @@ mod common;
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
+use std::sync::Mutex;
 
-use common::{address, browser, idle, pump, title, wait_until};
+use common::{address, browser, idle, pump, run_script, title, wait_until};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, msg_send, sel};
@@ -19,6 +20,10 @@ use objc2_foundation::NSObjectProtocol;
 use rusty_joe::browser::{Browser, Problem, Screen};
 
 const SITE: &str = "http://127.0.0.1:8377";
+
+/// What the test site was asked for under `/reached/`: proof that a page got
+/// through to this Mac.
+static REACHED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn main() {
     let mtm = MainThreadMarker::new().expect("tests run on the main thread");
@@ -33,15 +38,18 @@ fn main() {
     typed_refusals(mtm);
     redirects_are_checked(mtm);
     scripts_cannot_leave_for_refused_addresses(mtm);
+    a_page_cannot_cancel_a_typed_address(mtm);
     the_page_stays_on_show_within_a_site(mtm);
     the_address_bar_follows_the_page(mtm);
     frames_are_checked(mtm);
+    pages_cannot_reach_local_addresses(mtm);
     pop_ups_do_nothing(mtm);
     dialogs_are_suppressed(mtm);
     camera_microphone_and_location_are_denied(mtm);
     full_screen_is_off(mtm);
     downloads_save_nothing(mtm);
     a_crashed_page_stays_down(mtm);
+    an_abandoned_load_names_nothing(mtm);
     bad_certificates_are_final(mtm);
     println!("refusals: all checks passed");
 }
@@ -261,8 +269,8 @@ fn downloads_save_nothing(mtm: MainThreadMarker) {
     assert_eq!(browser.shown_status(), "Refused a download.");
 }
 
-fn a_crashed_page_stays_down(mtm: MainThreadMarker) {
-    let browser = fresh(mtm);
+/// Kills the process that draws the page, and waits for the crash screen.
+fn crash(browser: &Browser) {
     let web_view = browser.web_view();
     // WebKit has no public way to find the page's process, and the test needs
     // one to kill it.
@@ -278,10 +286,110 @@ fn a_crashed_page_stays_down(mtm: MainThreadMarker) {
     wait_until("the crash screen", || {
         browser.screen() == Screen::Refused(Problem::Crashed)
     });
+}
+
+fn a_crashed_page_stays_down(mtm: MainThreadMarker) {
+    let browser = fresh(mtm);
+    crash(&browser);
     // Nothing brings the page back unasked.
     pump(2.0);
     assert_eq!(browser.screen(), Screen::Refused(Problem::Crashed));
     assert_eq!(browser.shown_host(), "127.0.0.1");
+}
+
+/// A load that is asked for and then given up must not lend its name to the
+/// page that stays on show, neither while that page is up nor when it falls
+/// over. A page could otherwise sit, or crash, under the name of a site the
+/// user trusts. WebKit goes on reporting the address that was asked for, most
+/// stubbornly when Stop comes before the load has started.
+fn an_abandoned_load_names_nothing(mtm: MainThreadMarker) {
+    let stop = |browser: &Browser| {
+        // SAFETY: `stopLoading:` is one of the browser's actions; its sender may be nil.
+        let _: () = unsafe { msg_send![browser, stopLoading: None::<&AnyObject>] };
+    };
+
+    // With no page open, stopping leads back to the start screen.
+    let browser = browser(mtm);
+    browser.open_typed("example.com");
+    stop(&browser);
+    assert_eq!(browser.screen(), Screen::Start);
+    assert_eq!(browser.shown_host(), "No site open");
+
+    let browser = fresh(mtm);
+    browser.open_typed("example.com");
+    assert_eq!(browser.shown_host(), "example.com");
+    stop(&browser);
+    pump(0.5);
+    assert_eq!(browser.screen(), Screen::Page);
+    assert_eq!(title(&browser), "ok");
+    assert_eq!(browser.shown_host(), "127.0.0.1");
+    wait_until("the address bar to return to the page", || {
+        browser.shown_address() == format!("{SITE}/ok")
+    });
+
+    // The crash screen says whose page fell over, and Reload brings that
+    // page back.
+    crash(&browser);
+    assert_eq!(browser.shown_host(), "127.0.0.1");
+}
+
+/// The test site's `/trap` page starts a load of its own a hundred times a
+/// second. Each one used to cancel the address the user had just typed, so
+/// the user could never leave.
+fn a_page_cannot_cancel_a_typed_address(mtm: MainThreadMarker) {
+    let browser = browser(mtm);
+    visit(&browser, "/trap", "trap");
+    pump(0.3);
+
+    browser.open_typed("example.com");
+    wait_until("the typed address to open", || {
+        browser.screen() == Screen::Page && title(&browser) == "Example Domain"
+    });
+    assert_eq!(browser.shown_host(), "example.com");
+    assert_eq!(address(&browser), "https://example.com/");
+}
+
+/// A page on a public site asks for pictures from this Mac, which is how
+/// pages look for the services running on it. None of the requests may
+/// arrive. Needs the network.
+fn pages_cannot_reach_local_addresses(mtm: MainThreadMarker) {
+    let browser = browser(mtm);
+    browser.open_typed("example.com");
+    wait_until("example.com", || {
+        browser.screen() == Screen::Page && title(&browser) == "Example Domain"
+    });
+    REACHED.lock().unwrap().clear();
+    run_script(
+        &browser,
+        "new Image().src = 'http://127.0.0.1:8377/reached/by-number';\
+         new Image().src = 'http://localhost:8377/reached/by-name';\
+         document.body.style.backgroundImage = 'url(http://127.0.0.1:8377/reached/by-style)';\
+         document.title = 'asked'",
+    );
+    wait_until("the page to ask", || title(&browser) == "asked");
+    pump(2.0);
+    let reached = REACHED.lock().unwrap().clone();
+    assert!(
+        reached.is_empty(),
+        "a public page reached this Mac: {reached:?}"
+    );
+
+    // The other ways of writing an address on this Mac. The test site's own
+    // pages are not encrypted, so nothing but the rule under test stands
+    // between them and these.
+    let browser = fresh(mtm);
+    REACHED.lock().unwrap().clear();
+    run_script(
+        &browser,
+        "['127.0.0.1', '0x7f.1', '2130706433', '[::1]', 'localhost', 'localhost.',\
+          'www.localhost', 'joe@127.0.0.1', 'joe:secret@localhost']\
+         .forEach(function (host, n) { new Image().src = 'http://' + host + ':8377/reached/' + n });\
+         document.title = 'asked'",
+    );
+    wait_until("the page to ask", || title(&browser) == "asked");
+    pump(2.0);
+    let reached = REACHED.lock().unwrap().clone();
+    assert!(reached.is_empty(), "a page reached this Mac: {reached:?}");
 }
 
 fn bad_certificates_are_final(mtm: MainThreadMarker) {
@@ -307,18 +415,24 @@ fn bad_certificates_are_final(mtm: MainThreadMarker) {
 /// Starts the test site. Each connection gets its own thread, because WebKit
 /// opens spare ones and may leave them silent.
 fn serve() {
-    let listener = TcpListener::bind("127.0.0.1:8377").expect("port 8377 is free");
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            std::thread::spawn(move || {
-                let mut line = String::new();
-                if BufReader::new(&stream).read_line(&mut line).is_ok() {
-                    let path = line.split(' ').nth(1).unwrap_or("/");
-                    let _ = (&stream).write_all(respond(path).as_bytes());
-                }
-            });
-        }
-    });
+    // The second address is this Mac again, as IPv6 writes it.
+    for address in ["127.0.0.1:8377", "[::1]:8377"] {
+        let listener = TcpListener::bind(address).expect("port 8377 is free");
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let mut line = String::new();
+                    if BufReader::new(&stream).read_line(&mut line).is_ok() {
+                        let path = line.split(' ').nth(1).unwrap_or("/");
+                        if path.starts_with("/reached/") {
+                            REACHED.lock().unwrap().push(path.to_owned());
+                        }
+                        let _ = (&stream).write_all(respond(path).as_bytes());
+                    }
+                });
+            }
+        });
+    }
 }
 
 fn respond(path: &str) -> String {
@@ -355,6 +469,11 @@ fn respond(path: &str) -> String {
     match path {
         "/ok" => page("<title>ok</title>ok"),
         "/again" => page("<title>again</title>again"),
+        "/trap" => page(
+            "<title>trap</title><script>setInterval(function () { location.href = '/nothing' }, 10)</script>",
+        ),
+        // Nothing to show, so the page that asked stays where it is.
+        "/nothing" => "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n".to_owned(),
         "/link" => page("<title>link</title><script>location.href = '/again'</script>"),
         "/rewrite" => page(
             "<script>history.pushState({}, '', '/page-1'); document.title = 'rewritten'</script>",

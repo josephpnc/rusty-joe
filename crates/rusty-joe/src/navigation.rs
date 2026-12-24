@@ -2,8 +2,10 @@
 //! typed addresses, clicked links and redirects alike.
 
 use address_policy::{Address, Refusal, is_test_origin};
-use objc2_foundation::{NSString, NSURL, NSURLRequest};
-use objc2_web_kit::WKWebView;
+use objc2::rc::Retained;
+use objc2::{ClassType, msg_send, sel};
+use objc2_foundation::{NSObjectProtocol, NSString, NSURL, NSURLRequest};
+use objc2_web_kit::{WKNavigation, WKNavigationAction, WKWebView};
 
 /// Where WebKit wants to put the address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,14 +54,43 @@ pub fn decide(url: &str, target: Target) -> Decision {
     }
 }
 
-/// Starts loading an approved address.
-pub fn open(web_view: &WKWebView, address: &Address) {
-    let Some(url) = NSURL::URLWithString(&NSString::from_str(address.as_str())) else {
-        return;
-    };
+/// Starts loading an approved address, and returns the load.
+pub fn open(web_view: &WKWebView, address: &Address) -> Option<Retained<WKNavigation>> {
+    let url = NSURL::URLWithString(&NSString::from_str(address.as_str()))?;
     // SAFETY: the request is a valid object. Its address goes through `decide`
     // like any other before WebKit acts on it.
-    unsafe { web_view.loadRequest(&NSURLRequest::requestWithURL(&url)) };
+    unsafe { web_view.loadRequest(&NSURLRequest::requestWithURL(&url)) }
+}
+
+/// Whether this macOS says which load an address belongs to. Without that, a
+/// load the user asked for cannot be told from one a page starts.
+pub fn tells_loads_apart() -> bool {
+    let class = WKNavigationAction::class();
+    class.responds_to(sel!(mainFrameNavigation)) || class.responds_to(sel!(_mainFrameNavigation))
+}
+
+/// The load an address WebKit wants to open belongs to. A redirect stays part
+/// of the load it redirects; a load that a page starts is a new one.
+///
+/// `objc2-web-kit` 0.3.2 has no binding for this. `WKNavigationAction.h` in
+/// the macOS SDK declares it from macOS 27, and older systems have the same
+/// property under the name it had before it was published:
+///
+/// ```objc
+/// @property (nonatomic, readonly, nullable) WKNavigation *mainFrameNavigation API_AVAILABLE(macos(27.0));
+/// ```
+pub fn load_of(action: &WKNavigationAction) -> Option<Retained<WKNavigation>> {
+    // SAFETY: each method exists, as checked just before its call, and
+    // returns a WKNavigation or nil.
+    unsafe {
+        if action.respondsToSelector(sel!(mainFrameNavigation)) {
+            msg_send![action, mainFrameNavigation]
+        } else if action.respondsToSelector(sel!(_mainFrameNavigation)) {
+            msg_send![action, _mainFrameNavigation]
+        } else {
+            None
+        }
+    }
 }
 
 #[cfg(test)]

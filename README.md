@@ -43,6 +43,9 @@ below except the last three rows, which have scripts of their own.
 | WebKit's protection mode, private session, no inspector, no fallback to http, no link previews: all read back at launch | `tests/web_view.rs`, and `--self-check` on the signed app |
 | Only https pages with a public domain name; http is upgraded | `address-policy/tests/policy.rs` |
 | Links, redirects and frames go through the same check | `src/navigation.rs`, `tests/refusals.rs` |
+| Pictures, scripts and anything else a page asks for cannot come from this Mac, an IP address or a local name | `tests/refusals.rs` |
+| A page cannot cancel an address you typed to keep you on it | `tests/refusals.rs` |
+| A load that is given up never lends its name to the page on show, or to the crash screen | `tests/refusals.rs` |
 | Bad certificates are final | `tests/refusals.rs` (badssl.com) |
 | No pop-ups, page dialogs, full screen, downloads, camera, microphone or location | `tests/refusals.rs` |
 | A crashed page is never restarted unasked | `tests/refusals.rs` |
@@ -64,8 +67,14 @@ built with the flag.
 - WebKit's flaws are fixed only by macOS updates. The start screen warns when
   this Mac is behind, and when this copy of the app is over 60 days old and can
   no longer tell. The versions it compares against are in `src/freshness.rs`.
-- The address check covers pages and frames, not every image or script.
+- Pictures, scripts and the like are refused only when their address is not
+  a public one. They are not otherwise checked the way pages and frames are.
 - A public name that resolves to a home-network address still loads.
+- A page can still cancel Back, Forward and Reload, and an address typed for
+  the site it is on. A typed address for another site always wins.
+- The app needs macOS to say which load an address belongs to. macOS 26 does
+  so only under an unpublished name (`_mainFrameNavigation`), which macOS 27
+  publishes. If neither is there, the app refuses to start.
 - A login written into a link (`https://name@site/`) cannot be refused, because
   WebKit removes it before the app sees the address. The domain on show is
   always the real one.
@@ -74,7 +83,8 @@ built with the flag.
 
 - `crates/address-policy`: decides which addresses may be opened. Safe Rust only.
 - `crates/rusty-joe`: the app. `hardening.rs` and `protection.rs` hold the
-  WebKit settings, `navigation.rs` the per-navigation decision, `browser.rs`
-  the controller, `ui.rs` and `paint.rs` the window.
+  WebKit settings, `requests.rs` the rules for what pages may fetch,
+  `navigation.rs` the per-navigation decision, `browser.rs` the controller,
+  `ui.rs` and `paint.rs` the window.
 - `fuzz`: the fuzzer for the address policy.
 - `macos`: Info.plist, permissions, fonts and the icon.

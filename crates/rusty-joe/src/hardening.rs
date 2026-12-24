@@ -10,7 +10,7 @@ use objc2_web_kit::{
 };
 
 use crate::page_view::PageView;
-use crate::protection;
+use crate::{protection, requests};
 
 /// A configuration with every setting that [`check_configuration`] asks for.
 pub fn configuration(
@@ -26,6 +26,7 @@ pub fn configuration(
             WKWebpagePreferencesUpgradeToHTTPSPolicy::ErrorOnFailure,
         );
     }
+    let local_addresses = requests::compile(mtm)?;
 
     // SAFETY: `new` takes no arguments, and the setters are given valid objects.
     // The configuration copies the preferences, so they must be complete first.
@@ -38,6 +39,12 @@ pub fn configuration(
         let preferences = configuration.preferences();
         preferences.setJavaScriptCanOpenWindowsAutomatically(false);
         preferences.setElementFullscreenEnabled(false);
+        // Nothing a page asks for may come from this Mac or its network.
+        // WebKit offers no way to read this one back, so the hostile test
+        // site checks it instead.
+        configuration
+            .userContentController()
+            .addContentRuleList(&local_addresses);
         configuration
     };
     Ok(configuration)
