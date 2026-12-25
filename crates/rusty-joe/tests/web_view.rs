@@ -98,6 +98,18 @@ fn removing_any_setting_fails(mtm: MainThreadMarker) {
         Err("pages could take over the whole screen")
     );
 
+    let configuration = hardening::configuration(mtm).unwrap();
+    // SAFETY: a setter that takes a bool.
+    unsafe {
+        configuration
+            .preferences()
+            .setFraudulentWebsiteWarningEnabled(false)
+    };
+    assert_eq!(
+        hardening::check_configuration(&configuration),
+        Err("sites reported as dangerous would not be checked for")
+    );
+
     let web_view = hardening::web_view(mtm, frame()).unwrap();
     // SAFETY: a setter that takes a bool.
     unsafe { web_view.setInspectable(true) };

@@ -40,17 +40,18 @@ below except the last three rows, which have scripts of their own.
 
 | Rule | Where it is tested |
 |---|---|
-| WebKit's protection mode, private session, no inspector, no fallback to http, no link previews: all read back at launch | `tests/web_view.rs`, and `--self-check` on the signed app |
+| WebKit's protection mode, private session, no inspector, no fallback to http, no link previews, the check for sites reported as dangerous: all read back at launch | `tests/web_view.rs`, and `--self-check` on the signed app |
 | Only https pages with a public domain name; http is upgraded | `address-policy/tests/policy.rs` |
 | Links, redirects and frames go through the same check | `src/navigation.rs`, `tests/refusals.rs` |
 | Pictures, scripts and anything else a page asks for cannot come from this Mac, an IP address or a local name | `tests/refusals.rs` |
 | A page cannot cancel an address you typed to keep you on it | `tests/refusals.rs` |
 | A load that is given up never lends its name to the page on show, or to the crash screen | `tests/refusals.rs` |
 | Bad certificates are final | `tests/refusals.rs` (badssl.com) |
+| A site reported for phishing or malware is covered by the app's own refusal, with no way through | `tests/refusals.rs`, and `tests/sandbox.rs` inside the app's sandbox (Google's Safe Browsing test pages) |
 | No pop-ups, page dialogs, full screen, downloads, camera, microphone or location | `tests/refusals.rs` |
 | A crashed page is never restarted unasked | `tests/refusals.rs` |
 | Right-click menu cut down; dropped files and links ignored | `tests/web_view.rs` |
-| Sandboxed, with outgoing network as the only permission | `scripts/build.sh` |
+| Sandboxed, with two permissions: outgoing network, and asking the macOS service that knows which sites are reported as dangerous | `scripts/build.sh` |
 | Malformed addresses cannot crash or slip past the policy | `scripts/fuzz.sh` |
 | Nothing from a session is left on disk | `scripts/traces.sh` |
 | No address reaches the system log | `scripts/traces.sh` |
@@ -67,6 +68,13 @@ built with the flag.
 - WebKit's flaws are fixed only by macOS updates. The start screen warns when
   this Mac is behind, and when this copy of the app is over 60 days old and can
   no longer tell. The versions it compares against are in `src/freshness.rs`.
+- The check for dangerous sites is WebKit's own, the one Safari uses. To make
+  it, macOS may send information worked out from an address, not the address
+  itself, to a Safe Browsing service. It only knows sites that have been
+  reported.
+- WebKit loads a reported page before it warns about it. RustyJoe covers the
+  page and WebKit's warning, so neither can be seen or clicked, but the page
+  has run by then and stays loaded underneath until another page is opened.
 - Pictures, scripts and the like are refused only when their address is not
   a public one. They are not otherwise checked the way pages and frames are.
 - A public name that resolves to a home-network address still loads.
@@ -86,5 +94,7 @@ built with the flag.
   WebKit settings, `requests.rs` the rules for what pages may fetch,
   `navigation.rs` the per-navigation decision, `browser.rs` the controller,
   `ui.rs` and `paint.rs` the window.
+- `scripts`: the build, and the checks with scripts of their own.
+  `in-sandbox.sh` runs a test inside a copy of the signed app.
 - `fuzz`: the fuzzer for the address policy.
 - `macos`: Info.plist, permissions, fonts and the icon.

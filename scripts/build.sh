@@ -62,8 +62,11 @@ codesign --display --verbose "$app" 2>&1 | grep -q 'flags=.*runtime' ||
     fail "Hardened Runtime is off"
 
 # Written out here on purpose: adding a permission to the entitlements file
-# alone must fail the build.
-expected='<dict><key>com.apple.security.app-sandbox</key><true/><key>com.apple.security.network.client</key><true/></dict>'
+# alone must fail the build. There are two besides the sandbox itself:
+# outgoing network, and reaching the one macOS service that knows which sites
+# have been reported as dangerous. Without the second, WebKit's check for such
+# sites fails without a word and every page loads.
+expected='<dict><key>com.apple.security.app-sandbox</key><true/><key>com.apple.security.network.client</key><true/><key>com.apple.security.temporary-exception.mach-lookup.global-name</key><array><string>com.apple.Safari.SafeBrowsing.Service</string></array></dict>'
 actual=$(codesign --display --entitlements - --xml "$app" 2>/dev/null |
     plutil -convert xml1 -o - - | tr -d '\n\t' |
     sed -e 's/.*<plist version="1.0">//' -e 's/<\/plist>.*//')
@@ -71,5 +74,11 @@ actual=$(codesign --display --entitlements - --xml "$app" 2>/dev/null |
 
 echo "== Run the app's own launch check"
 "$binary" --self-check || fail "a security setting is missing, or this is a test build"
+
+echo "== Tests inside the app's sandbox"
+# The tests further up ran outside the sandbox. This one runs again inside a
+# copy of the signed app, so it fails if the sandbox stops a check they passed.
+CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER="$PWD/scripts/in-sandbox.sh" \
+    cargo test --locked --package rusty-joe --test sandbox
 
 echo "Built $app"
