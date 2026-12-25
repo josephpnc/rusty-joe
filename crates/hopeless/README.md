@@ -154,7 +154,8 @@ RustyJoe's status bar shows the first.
 | An instruction out of place, or with the wrong words after it | Have you considered gardening? |
 | No mistakes | Surprisingly, that worked. |
 
-A picture that fails to load also shows “Use your imagination.” in its place.
+A picture that fails to load carries the same words as its description.
+WebKit shows them where it has room, and its question mark where it has not.
 
 ## Not in this version
 
