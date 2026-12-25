@@ -54,6 +54,15 @@ fn rules() -> String {
         r#"{"trigger":{"url-filter":".*","resource-type":["document"]},"action":{"type":"ignore-previous-rules"}}"#
             .to_owned(),
     );
+    // The app's own addresses for files the user chose (`files.rs`) have a
+    // number where a site's name would be, which the patterns above take for
+    // a local name. A page from such a file may ask for the pictures chosen
+    // along with it; the app decides which those are. For every other page
+    // these addresses stay blocked like the rest.
+    let files = crate::files::SCHEME;
+    rules.push(format!(
+        r#"{{"trigger":{{"url-filter":"^{files}://","if-top-url":["^{files}://"]}},"action":{{"type":"ignore-previous-rules"}}}}"#
+    ));
     format!("[{}]", rules.join(","))
 }
 

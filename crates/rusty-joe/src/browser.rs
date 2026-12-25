@@ -3,7 +3,7 @@
 //! here, either silently or as a screen the app draws.
 
 use std::cell::{Cell, RefCell};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
 
 use address_policy::{Address, Refusal};
@@ -201,8 +201,9 @@ impl Problem {
             },
             Problem::BadFile => Copy {
                 title: "Joe cannot read that",
-                body: "From this Mac, RustyJoe opens rHTML files only: text saved as UTF-8, in a \
-                       file whose name ends in .mess, of no more than about 260,000 characters."
+                body: "From this Mac, RustyJoe opens rHTML pages only: text saved as UTF-8, in a \
+                       file whose name ends in .mess, of no more than about 260,000 characters. \
+                       Pictures can be chosen along with a page, not by themselves."
                     .into(),
                 note: "Nothing was opened.",
                 connection: "Refused: not an rHTML file",
@@ -210,8 +211,10 @@ impl Problem {
             },
             Problem::OtherFile => Copy {
                 title: "One file at a time",
-                body: "That link leads to a file on this Mac. RustyJoe reads only a file you \
-                       choose yourself, with Open File in the File menu."
+                body: "That link leads to a file on this Mac that was not chosen along with this \
+                       page. RustyJoe reads only the files you choose yourself, with Open File in \
+                       the File menu. Choose a page and its neighbours together, and the links \
+                       between them work."
                     .into(),
                 note: "Nothing was opened.",
                 connection: "Refused: file not chosen",
@@ -380,11 +383,11 @@ define_class!(
             }
         }
 
-        /// Asks which rHTML file to open, and opens it.
+        /// Asks which rHTML page to open, and what goes with it, and opens it.
         #[unsafe(method(openFile:))]
-        fn open_chosen_file(&self, _sender: Option<&AnyObject>) {
-            if let Some(path) = files::choose(self.mtm()) {
-                self.open_file(&path);
+        fn open_chosen_files(&self, _sender: Option<&AnyObject>) {
+            if let Some(paths) = files::choose(self.mtm()) {
+                self.open_files(&paths);
             }
         }
 
@@ -448,10 +451,12 @@ define_class!(
             >,
         ) {
             // SAFETY: plain getters with no arguments.
-            let (frame, url, kind, download) = unsafe {
+            let (frame, url, kind, download, from) = unsafe {
                 let frame = action.targetFrame().map(|frame| frame.isMainFrame());
                 let url = action.request().URL().and_then(|url| url.absoluteString());
-                (frame, url, action.navigationType(), action.shouldPerformDownload())
+                let from = action.sourceFrame().and_then(|frame| frame.request().URL());
+                let from = from.and_then(|url| url.absoluteString());
+                (frame, url, action.navigationType(), action.shouldPerformDownload(), from)
             };
             let target = match frame {
                 Some(true) => Target::Page,
@@ -471,15 +476,21 @@ define_class!(
             }
 
             // One of the app's own addresses for a file on this Mac. Only the
-            // user gets to one: by choosing the file, which is the load the
-            // app then asks for at exactly that address, or by going back,
-            // forward or reloading. A page that names such an address, even
-            // a true one, is refused, and so is a site that answers a typed
-            // address by sending the browser on to one.
+            // user gets to one: by choosing the files, which is the load the
+            // app then asks for at exactly that address; by a link from one
+            // chosen page to another that was chosen along with it; or by
+            // going back, forward or reloading. Any other page that names
+            // such an address, even a true one, is refused, and so is a site
+            // that answers a typed address by sending the browser on to one.
             if files::is_file(&url) {
                 let chosen = asked && self.ivars().asked_file.borrow().as_deref() == Some(&*url);
-                let users_own =
-                    chosen || matches!(kind, WKNavigationType::BackForward | WKNavigationType::Reload);
+                let from = from.map(|from| from.to_string()).unwrap_or_default();
+                let neighbour = kind == WKNavigationType::LinkActivated
+                    && files::name(&from).is_some()
+                    && files::chosen_together(&from, &url);
+                let users_own = chosen
+                    || neighbour
+                    || matches!(kind, WKNavigationType::BackForward | WKNavigationType::Reload);
                 let allowed =
                     !download && target == Target::Page && users_own && files::name(&url).is_some();
                 let policy = if allowed {
@@ -800,12 +811,18 @@ impl Browser {
         }
     }
 
-    /// Opens an rHTML file on this Mac that the user chose, or shows why not.
-    /// The file is read when WebKit asks for it, under an address of the
-    /// app's own (see `files.rs`), and then becomes a page like any other
-    /// rHTML document.
+    /// Opens one rHTML file on this Mac, chosen by itself.
     pub fn open_file(&self, path: &Path) {
-        let opened = files::admit(path).and_then(|address| {
+        self.open_files(&[path.to_owned()]);
+    }
+
+    /// Opens the first rHTML page among the files on this Mac that the user
+    /// chose together, or shows why not. The others are what that page may
+    /// use: its pictures, and the pages its links lead to. Each is read when
+    /// WebKit asks for it, under an address of the app's own (see
+    /// `files.rs`), and a page then becomes one like any other rHTML document.
+    pub fn open_files(&self, paths: &[PathBuf]) {
+        let opened = files::admit(paths).and_then(|address| {
             let url = NSURL::URLWithString(&NSString::from_str(&address))?;
             Some((files::name(&address)?, url, address))
         });

@@ -53,11 +53,11 @@ RustyJoe makes of that. It links to two more pages in the same folder:
 [broken.mess](examples/broken.mess), which earns every complaint the engine
 has, on purpose.
 
-To read the tutorial as a page, open `tutorial.mess` in RustyJoe with File >
-Open File. A page opened from a file stands alone, so its picture and its
-links to the other two pages only work once the `examples` folder is on a
-public https site. Anywhere but in RustyJoe, the tutorial reads as its own
-source.
+To read the tutorial as a page, choose all four files of the `examples` folder
+together in RustyJoe's File > Open File, and say that `tutorial.mess` is the
+page to open first. Chosen together, the tutorial shows its picture and its
+links lead to the other two pages. On a public https site the folder works the
+same way. Anywhere but in RustyJoe, the tutorial reads as its own source.
 
 ## Rules
 

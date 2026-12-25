@@ -60,13 +60,17 @@ RustyJoe treats a document as rHTML when the site sends it as
 which is what a server that has never heard of the language does. Like every
 page, it has to come from a public https site. Other browsers show the source.
 
-An rHTML file on this Mac opens with File > Open File (⌘O). That is the one
-kind of file RustyJoe opens, and only when you choose it: `file:` addresses
-stay refused, and so does every file that is not named `.mess`. The page is
-named after its file beside the lock, with no address in the bar. Reload reads
-the file again, so it shows what you have just saved. Such a page stands
-alone: the app is handed the one file and nothing beside it, so pictures from
-its folder do not show and links to neighbouring files are refused.
+An rHTML page on this Mac opens with File > Open File (⌘O). Choose the page
+and, along with it, whatever it needs from its folder: its pictures, and the
+pages its links lead to. The files chosen together work like one small site.
+If several of them are pages, RustyJoe asks which to open first. Anything
+left out does not show, and a link to it is refused.
+
+Pages and pictures are the only files RustyJoe opens, and only when you
+choose them: `file:` addresses stay refused, and a picture is only ever shown
+inside a page it was chosen with. The page is named after its file beside the
+lock, with no address in the bar. Reload reads the files again, so it shows
+what you have just saved.
 
 WebKit shows such a document as plain text, which runs nothing. When the text
 has arrived, the app reads it, turns it into HTML and CSS with the `hopeless`
@@ -100,8 +104,8 @@ below except the last three rows, which have scripts of their own.
 | Right-click menu cut down; dropped files and links ignored | `tests/web_view.rs` |
 | Sandboxed, with three permissions: reading a file the user picks in the Open panel, outgoing network, and asking the macOS service that knows which sites are reported as dangerous | `scripts/build.sh` |
 | Only an rHTML document is ever rewritten by the app; every other page is left to WebKit | `tests/rhtml.rs` |
-| A file on this Mac opens only when the user chooses it, only if it is named `.mess`, and only as rHTML text | `src/files.rs`, `tests/rhtml.rs`, and `tests/sandbox.rs` inside the app's sandbox |
-| No page can open such a file, be sent on to one, or get one as a picture, a frame or a fetch, even if it knows the file's address | `tests/rhtml.rs` |
+| A file on this Mac opens only when the user chooses it, only if it is named `.mess`, and only as rHTML text; a picture is shown only inside a page it was chosen with, never as a page | `src/files.rs`, `tests/rhtml.rs`, and `tests/sandbox.rs` inside the app's sandbox |
+| Only pages chosen together can link to each other or use each other's pictures. No other page, from the web or from another choice, can open a chosen file, be sent on to one, or get one as a picture, a frame or a fetch, even if it knows the file's address | `tests/rhtml.rs` |
 | Nothing in an rHTML document reaches its page as a script, a frame, a form, a tag or CSS of its own choosing; links and pictures cannot be `javascript:` or `data:` | `hopeless/tests/compile.rs`, `tests/rhtml.rs` |
 | Malformed addresses cannot crash or slip past the policy; nor can malformed rHTML crash the engine or get a tag past it | `scripts/fuzz.sh` |
 | Nothing from a session is left on disk | `scripts/traces.sh` |
@@ -141,11 +145,15 @@ built with the flag.
   call into the app.
 - rHTML has no scripts and no forms, and a `PRESS ME` button does nothing. A
   document inside a frame is not converted.
-- A file the user opens is given an address of the app's own
-  (`rhtml://<number>/file.mess`, see `src/files.rs`), which the app answers
-  with the file's text. WebKit's "https or nothing" rule is lifted for that
-  one load, which never reaches the network. The Open panel shows every file,
-  and one that is not rHTML is refused after it is chosen.
+- The files the user chooses together are given addresses of the app's own
+  (`rhtml://<number>/<name>`, see `src/files.rs`), which the app answers
+  itself. WebKit's "https or nothing" rule is lifted for the loads of those
+  pages, which never reach the network, and the block on local addresses
+  makes room for a file page's own pictures and for nothing else. The Open
+  panel shows every file; what is neither a page nor a picture is left out.
+- A file whose name has a space or a letter beyond ASCII in it can be opened
+  as a page, but not linked to or shown as a picture: rHTML addresses cannot
+  spell it.
 - The app can read a chosen file until it quits. macOS allows no narrower
   permission than "files the user picks".
 - An rHTML document should be sent as UTF-8 and say so (`charset=utf-8`).

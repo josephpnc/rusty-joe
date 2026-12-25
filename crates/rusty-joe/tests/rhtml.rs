@@ -49,6 +49,7 @@ fn main() {
     reload_back_and_forward_keep_the_page(mtm);
     ordinary_pages_are_left_alone(mtm);
     a_chosen_file_becomes_a_page(mtm);
+    files_chosen_together_work_together(mtm);
     files_that_are_not_rhtml_are_refused(mtm);
     pages_cannot_reach_files(mtm);
     println!("rhtml: all checks passed");
@@ -396,10 +397,135 @@ fn folder() -> std::path::PathBuf {
     folder
 }
 
-/// Opens a file the way Open File does, and waits for its page.
+/// Opens a file the way Open File does, and waits for its page. The file's
+/// name must be one that can stand in an address as it is.
 fn open(browser: &Browser, path: &std::path::Path) {
     browser.open_file(path);
-    wait_until("the file's page", || shows(browser, "/file.mess") && idle(browser));
+    let name = format!("/{}", path.file_name().unwrap().to_str().unwrap());
+    wait_until("the file's page", || shows(browser, &name) && idle(browser));
+}
+
+/// Follows the link with the given words on the page on show, as a click on
+/// it would.
+fn follow(browser: &Browser, words: &str) {
+    let script = format!(
+        "Array.from(document.links).find(function (a) {{ return a.textContent === '{words}' }}).click()"
+    );
+    run_script(browser, &script);
+}
+
+/// The smallest picture there is: one clear dot, as a GIF.
+const DOT: [u8; 43] = [
+    0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0xFF, 0xFF, 0xFF, 0x21, 0xF9, 0x04, 0x01, 0x00, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x44, 0x01, 0x00, 0x3B,
+];
+
+/// Files chosen together are one small site: a page shows the pictures that
+/// were chosen with it, and its links lead to the pages that were. What was
+/// left out stays out, though it lies in the same folder.
+fn files_chosen_together_work_together(mtm: MainThreadMarker) {
+    let folder = folder();
+    let write = |name: &str, contents: &[u8]| {
+        let path = folder.join(name);
+        std::fs::write(&path, contents).unwrap();
+        path
+    };
+    let start = write(
+        "start.mess",
+        b"OH DEAR\nCALL ME \"start\"\nLOOK AT THIS \"dot.gif\"\nLOOK AT THIS \"drawing.svg\"\n\
+          LOOK AT THIS \"left-out.gif\"\nGO AWAY \"next.mess\" AS \"next\"\n\
+          GO AWAY \"drawing.svg\" AS \"drawing\"\nGO AWAY \"left-out.mess\" AS \"left out\"\nTHAT'S ALL\n",
+    );
+    let next = write(
+        "next.mess",
+        b"OH DEAR\nCALL ME \"next\"\nGO AWAY \"start.mess\" AS \"back\"\nTHAT'S ALL\n",
+    );
+    let dot = write("dot.gif", &DOT);
+    // A drawing that would like to run a script. As a picture, it cannot.
+    let drawing = write(
+        "drawing.svg",
+        b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"3\" height=\"2\" \
+          onload=\"top.document.title = 'bad'\"><script>top.document.title = 'bad'</script></svg>",
+    );
+    write("left-out.gif", &DOT);
+    write("left-out.mess", b"OH DEAR\nCALL ME \"left out\"\nTHAT'S ALL\n");
+    write("notes.txt", b"not a page, not a picture");
+
+    // The first page among the chosen files is the one that opens.
+    let browser = browser(mtm);
+    browser.open_files(&[drawing, folder.join("notes.txt"), start, next, dot]);
+    wait_until("the first page", || shows(&browser, "/start.mess") && idle(&browser));
+    assert!(converted(&browser));
+    assert_eq!(browser.shown_host(), "start.mess");
+    assert_eq!(browser.shown_status(), SUCCESS);
+    let given = address(&browser);
+
+    // Its pictures: the two that were chosen, and not the one that was not.
+    let widths = "Array.from(document.images).map(function (i) { return i.naturalWidth }).join(',')";
+    wait_until("the pictures", || ask(&browser, widths) == "1,3,0");
+    pump(0.5);
+    assert_eq!(title(&browser), "start");
+
+    // Its links: to the page that was chosen with it, and back.
+    follow(&browser, "next");
+    wait_until("the next page", || shows(&browser, "/next.mess") && idle(&browser));
+    assert!(converted(&browser));
+    assert_eq!(title(&browser), "next");
+    assert_eq!(browser.shown_host(), "next.mess");
+    assert_eq!(browser.shown_address(), "");
+    follow(&browser, "back");
+    wait_until("the first page again", || shows(&browser, "/start.mess") && idle(&browser));
+    press(&browser, "back");
+    wait_until("the next page again", || shows(&browser, "/next.mess") && idle(&browser));
+    press(&browser, "back");
+    wait_until("the first page once more", || shows(&browser, "/start.mess") && idle(&browser));
+    wait_until("the pictures", || ask(&browser, widths) == "1,3,0");
+
+    // A picture is not a page, and a file that was not chosen is not there.
+    let refused = Screen::Refused(Problem::OtherFile);
+    for words in ["drawing", "left out"] {
+        follow(&browser, words);
+        wait_until(words, || browser.screen() == refused);
+        pump(0.3);
+        assert_eq!(title(&browser), "start", "{words}");
+        press(&browser, "back");
+        assert_eq!(browser.screen(), Screen::Page, "{words}");
+    }
+
+    // A page from another choice gets none of it: not the picture, and not
+    // the page by a link of its own making.
+    let stranger = write("stranger.mess", b"OH DEAR\nCALL ME \"stranger\"\nTHAT'S ALL\n");
+    let picture = given.replace("start.mess", "dot.gif");
+    for outsider in ["a page from another choice", "a page from the web"] {
+        let browser = browser_at(mtm, outsider, &stranger);
+        let script = format!(
+            "var i = new Image(); i.onload = function () {{ document.title = 'picture:loaded' }};\
+             i.onerror = function () {{ document.title = 'picture:none' }}; i.src = '{picture}'"
+        );
+        run_script(&browser, &script);
+        wait_until(outsider, || title(&browser).starts_with("picture:"));
+        assert_eq!(title(&browser), "picture:none", "{outsider}");
+
+        let script = format!(
+            "var a = document.createElement('a'); a.href = '{given}'; document.body.append(a); a.click()"
+        );
+        run_script(&browser, &script);
+        wait_until(outsider, || browser.screen() == refused);
+        pump(0.3);
+        assert_ne!(title(&browser), "start", "{outsider}");
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// A browser with a page on show that has no business with anyone's files.
+fn browser_at(mtm: MainThreadMarker, which: &str, file: &std::path::Path) -> objc2::rc::Retained<Browser> {
+    if which == "a page from the web" {
+        return fresh(mtm);
+    }
+    let browser = browser(mtm);
+    open(&browser, file);
+    browser
 }
 
 fn a_chosen_file_becomes_a_page(mtm: MainThreadMarker) {
