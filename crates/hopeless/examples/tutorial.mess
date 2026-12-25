@@ -1,0 +1,522 @@
+NOBODY CARES This is the rHTML tutorial, and it is written in rHTML.
+NOBODY CARES Open it in RustyJoe to read it, or anywhere else to see how it is made.
+OH DEAR
+    CALL ME "rHTML: the tutorial"
+
+    MAKE IT PRETTY
+        BACKGROUND "#f7f5f1"
+        INK "#211c19"
+        DRESS CODE "Helvetica"
+        GIVE ME SOME SPACE 32px
+    STOP IT
+
+    LOOK AT THIS "logo.svg" BUT
+        STAND IN THE MIDDLE
+    ENOUGH
+
+    LISTEN UP "rHTML, the hard way" BUT
+        LOUDER 44px
+        ANGRIER "rust"
+        STAND IN THE MIDDLE
+    ENOUGH
+
+    BY THE WAY BUT
+        STAND IN THE MIDDLE
+    ENOUGH
+        rHTML is Rusty HTML: a markup language designed by someone who looked at
+        the World Wide Web and thought, surely we can make this worse.
+        TAKE A BREATH
+        SHOUT "Write once. Run somewhere."
+    ANYWAY
+
+    BY THE WAY
+        Only the RustyJoe browser reads rHTML. Every other browser shows you the
+        source instead, which is fair. Writing a page in it should feel like
+        arguing with your computer.
+    ANYWAY
+
+    BY THE WAY
+        This tutorial is written in rHTML. Each dark box holds what you write,
+        and the white box after it holds what RustyJoe makes of it, live, on
+        this very page.
+    ANYWAY
+
+    MOVING ON
+
+    ALSO "1. The smallest page"
+
+    BY THE WAY
+        A page starts with OH DEAR and ends with THAT'S ALL. Everything else
+        goes in between.
+    ANYWAY
+
+    HERE'S THE THING BUT
+        BACKGROUND "#211c19"
+        INK "#f7f5f1"
+        DRESS CODE "Menlo"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "You write"
+        LET ME COUNT
+            FIRST “OH DEAR”
+            ANOTHER “CALL ME "My First Website"”
+            ANOTHER “LISTEN UP "Welcome to my website"”
+            FINALLY “THAT'S ALL”
+        I LOST COUNT
+    NEVERMIND
+    HERE'S THE THING BUT
+        BACKGROUND "white"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "RustyJoe shows"
+        LISTEN UP "Welcome to my website"
+    NEVERMIND
+
+    BY THE WAY
+        CALL ME gives the page its title. The title is not drawn on the page.
+        LISTEN UP is the big heading.
+    ANYWAY
+
+    BY THE WAY
+        The rules are few:
+    ANYWAY
+
+    LET ME COUNT
+        FIRST "One instruction to a line, in capitals."
+        ANOTHER "Text goes between quotation marks."
+        ANOTHER "Space at the start of a line means nothing. Indent as you like, or not at all."
+        FINALLY "Blank lines are skipped."
+    I LOST COUNT
+
+    MOVING ON
+
+    ALSO "2. Saying things"
+
+    BY THE WAY
+        ALSO is the smaller heading. A paragraph starts with BY THE WAY and ends
+        with ANYWAY, and its lines are joined into one. TAKE A BREATH starts a
+        new line. SHOUT is for what matters and WHISPER for what you hope nobody
+        reads.
+    ANYWAY
+
+    HERE'S THE THING BUT
+        BACKGROUND "#211c19"
+        INK "#f7f5f1"
+        DRESS CODE "Menlo"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "You write"
+        LET ME COUNT
+            FIRST “ALSO "A smaller heading"”
+            ANOTHER “BY THE WAY”
+            ANOTHER “This is a paragraph.”
+            ANOTHER “Its lines are joined into one.”
+            ANOTHER “TAKE A BREATH”
+            ANOTHER “This starts on a new line.”
+            ANOTHER “ANYWAY”
+            ANOTHER “SHOUT "This is important!"”
+            FINALLY “WHISPER "Terms and conditions apply."”
+        I LOST COUNT
+    NEVERMIND
+    HERE'S THE THING BUT
+        BACKGROUND "white"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "RustyJoe shows"
+        ALSO "A smaller heading"
+        BY THE WAY
+        This is a paragraph.
+        Its lines are joined into one.
+        TAKE A BREATH
+        This starts on a new line.
+        ANYWAY
+        SHOUT "This is important!"
+        WHISPER "Terms and conditions apply."
+    NEVERMIND
+
+    BY THE WAY
+        Inside a paragraph, every line is plain text. The one exception is a
+        line that is, from start to end, a SHOUT, a WHISPER, a GO AWAY, a
+        LOOK AT THIS, a PRESS ME or a TAKE A BREATH. That line joins the
+        paragraph as what it is.
+    ANYWAY
+
+    HERE'S THE THING BUT
+        BACKGROUND "#211c19"
+        INK "#f7f5f1"
+        DRESS CODE "Menlo"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "You write"
+        LET ME COUNT
+            FIRST “BY THE WAY”
+            ANOTHER “I would like to”
+            ANOTHER “SHOUT "strongly"”
+            ANOTHER “object.”
+            FINALLY “ANYWAY”
+        I LOST COUNT
+    NEVERMIND
+    HERE'S THE THING BUT
+        BACKGROUND "white"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "RustyJoe shows"
+        BY THE WAY
+        I would like to
+        SHOUT "strongly"
+        object.
+        ANYWAY
+    NEVERMIND
+
+    MOVING ON
+
+    ALSO "3. Going places and looking at things"
+
+    BY THE WAY
+        GO AWAY is a link. Say where it goes, then AS and what it should be
+        called. Without AS, the address is shown. LOOK AT THIS is a picture.
+    ANYWAY
+
+    HERE'S THE THING BUT
+        BACKGROUND "#211c19"
+        INK "#f7f5f1"
+        DRESS CODE "Menlo"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "You write"
+        LET ME COUNT
+            FIRST “GO AWAY "https://example.org/" AS "Find something useful"”
+            ANOTHER “GO AWAY "hello.mess"”
+            ANOTHER “LOOK AT THIS "logo.svg"”
+            FINALLY “LOOK AT THIS "cat.jpg"”
+        I LOST COUNT
+    NEVERMIND
+    HERE'S THE THING BUT
+        BACKGROUND "white"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "RustyJoe shows"
+        GO AWAY "https://example.org/" AS "Find something useful"
+        GO AWAY "hello.mess"
+        LOOK AT THIS "logo.svg"
+        LOOK AT THIS "cat.jpg"
+    NEVERMIND
+
+    BY THE WAY
+        There is no cat.jpg next to this page, so you are told to use your
+        imagination. An address is either on the same site, like the ones
+        above, or a full web address that starts with https. Anything else is
+        refused.
+    ANYWAY
+
+    MOVING ON
+
+    ALSO "4. Counting"
+
+    BY THE WAY
+        A list starts with LET ME COUNT and ends with I LOST COUNT. FIRST,
+        ANOTHER and FINALLY all make one item. Pick whichever suits the moment.
+    ANYWAY
+
+    HERE'S THE THING BUT
+        BACKGROUND "#211c19"
+        INK "#f7f5f1"
+        DRESS CODE "Menlo"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "You write"
+        LET ME COUNT
+            FIRST “LET ME COUNT”
+            ANOTHER “FIRST "Buy milk"”
+            ANOTHER “ANOTHER "Learn Rust"”
+            ANOTHER “ANOTHER "Build a browser"”
+            ANOTHER “FINALLY "Question my life choices"”
+            FINALLY “I LOST COUNT”
+        I LOST COUNT
+    NEVERMIND
+    HERE'S THE THING BUT
+        BACKGROUND "white"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "RustyJoe shows"
+        LET ME COUNT
+        FIRST "Buy milk"
+        ANOTHER "Learn Rust"
+        ANOTHER "Build a browser"
+        FINALLY "Question my life choices"
+        I LOST COUNT
+    NEVERMIND
+
+    MOVING ON
+
+    ALSO "5. Boxes, lines and a button"
+
+    BY THE WAY
+        HERE'S THE THING opens a box and NEVERMIND closes it. A box holds
+        anything, other boxes included, up to 16 deep. MOVING ON draws a line
+        across the page. PRESS ME makes a button, which does nothing at all:
+        rHTML has no scripts.
+    ANYWAY
+
+    HERE'S THE THING BUT
+        BACKGROUND "#211c19"
+        INK "#f7f5f1"
+        DRESS CODE "Menlo"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "You write"
+        LET ME COUNT
+            FIRST “HERE'S THE THING”
+            ANOTHER “SHOUT "In a box."”
+            ANOTHER “HERE'S THE THING”
+            ANOTHER “WHISPER "In a box in the box."”
+            ANOTHER “NEVERMIND”
+            ANOTHER “NEVERMIND”
+            ANOTHER “MOVING ON”
+            FINALLY “PRESS ME "Do not press"”
+        I LOST COUNT
+    NEVERMIND
+    HERE'S THE THING BUT
+        BACKGROUND "white"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "RustyJoe shows"
+        HERE'S THE THING
+        SHOUT "In a box."
+        HERE'S THE THING
+        WHISPER "In a box in the box."
+        NEVERMIND
+        NEVERMIND
+        MOVING ON
+        PRESS ME "Do not press"
+    NEVERMIND
+
+    BY THE WAY
+        A box cannot be seen until it is given a style. That is next.
+    ANYWAY
+
+    MOVING ON
+
+    ALSO "6. Making it pretty"
+
+    BY THE WAY
+        MAKE IT PRETTY styles the whole page, up to STOP IT. This is the style
+        of the page you are reading:
+    ANYWAY
+
+    HERE'S THE THING BUT
+        BACKGROUND "#211c19"
+        INK "#f7f5f1"
+        DRESS CODE "Menlo"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "You write"
+        LET ME COUNT
+            FIRST “MAKE IT PRETTY”
+            ANOTHER “BACKGROUND "#f7f5f1"”
+            ANOTHER “INK "#211c19"”
+            ANOTHER “DRESS CODE "Helvetica"”
+            ANOTHER “GIVE ME SOME SPACE 32px”
+            FINALLY “STOP IT”
+        I LOST COUNT
+    NEVERMIND
+
+    BY THE WAY
+        To style one thing, end its line with BUT. Its style follows, up to
+        ENOUGH.
+    ANYWAY
+
+    HERE'S THE THING BUT
+        BACKGROUND "#211c19"
+        INK "#f7f5f1"
+        DRESS CODE "Menlo"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "You write"
+        LET ME COUNT
+            FIRST “LISTEN UP "Hello World" BUT”
+            ANOTHER “LOUDER 48px”
+            ANOTHER “ANGRIER "red"”
+            ANOTHER “STAND IN THE MIDDLE”
+            FINALLY “ENOUGH”
+        I LOST COUNT
+    NEVERMIND
+    HERE'S THE THING BUT
+        BACKGROUND "white"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "RustyJoe shows"
+        LISTEN UP "Hello World" BUT
+        LOUDER 48px
+        ANGRIER "red"
+        STAND IN THE MIDDLE
+        ENOUGH
+    NEVERMIND
+
+    BY THE WAY
+        For a box, a paragraph or a list, the style comes straight after the
+        opening line, before the contents.
+    ANYWAY
+
+    HERE'S THE THING BUT
+        BACKGROUND "#211c19"
+        INK "#f7f5f1"
+        DRESS CODE "Menlo"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "You write"
+        LET ME COUNT
+            FIRST “HERE'S THE THING BUT”
+            ANOTHER “BACKGROUND "rust"”
+            ANOTHER “INK "white"”
+            ANOTHER “GIVE ME SOME SPACE 16px”
+            ANOTHER “ENOUGH”
+            ANOTHER “SHOUT "A box you can see."”
+            FINALLY “NEVERMIND”
+        I LOST COUNT
+    NEVERMIND
+    HERE'S THE THING BUT
+        BACKGROUND "white"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "RustyJoe shows"
+        HERE'S THE THING BUT
+        BACKGROUND "rust"
+        INK "white"
+        GIVE ME SOME SPACE 16px
+        ENOUGH
+        SHOUT "A box you can see."
+        NEVERMIND
+    NEVERMIND
+
+    BY THE WAY
+        These are all the style instructions there are:
+    ANYWAY
+
+    LET ME COUNT
+        FIRST "BACKGROUND and a colour: the colour behind."
+        ANOTHER "INK and a colour: the colour of the text. ANGRIER does the same, with feeling."
+        ANOTHER "DRESS CODE and the name of a font."
+        ANOTHER "LOUDER and a size: how big the text is."
+        ANOTHER "GIVE ME SOME SPACE and a size: room on the inside."
+        FINALLY "STAND IN THE MIDDLE: centred. It takes nothing after it."
+    I LOST COUNT
+
+    BY THE WAY
+        A colour is a name such as ivory or teal, a hex code such as #b7501b,
+        or rust. A size is a number followed by px, em, rem, pt or %. With
+        nothing after the number, it is pixels.
+    ANYWAY
+
+    MOVING ON
+
+    ALSO "7. Quotation marks inside text"
+
+    BY THE WAY
+        Put a backslash in front of a quotation mark to keep it in the text.
+        Or wrap the text in bent quotation marks, and the straight ones inside
+        are left alone.
+    ANYWAY
+
+    HERE'S THE THING BUT
+        BACKGROUND "#211c19"
+        INK "#f7f5f1"
+        DRESS CODE "Menlo"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "You write"
+        LET ME COUNT
+            FIRST “SHOUT "She said \\"no\\"."”
+            FINALLY "SHOUT “She said \"no\".”"
+        I LOST COUNT
+    NEVERMIND
+    HERE'S THE THING BUT
+        BACKGROUND "white"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "RustyJoe shows"
+        SHOUT "She said \"no\"."
+        SHOUT “She said "no".”
+    NEVERMIND
+
+    MOVING ON
+
+    ALSO "8. Notes to self"
+
+    BY THE WAY
+        A line that starts with NOBODY CARES is ignored, whatever else it says.
+    ANYWAY
+
+    HERE'S THE THING BUT
+        BACKGROUND "#211c19"
+        INK "#f7f5f1"
+        DRESS CODE "Menlo"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "You write"
+        LET ME COUNT
+            FIRST “NOBODY CARES what this line says”
+            FINALLY “SHOUT "Only this shows."”
+        I LOST COUNT
+    NEVERMIND
+    HERE'S THE THING BUT
+        BACKGROUND "white"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "RustyJoe shows"
+        NOBODY CARES what this line says
+        SHOUT "Only this shows."
+    NEVERMIND
+
+    MOVING ON
+
+    ALSO "9. When it goes wrong"
+
+    BY THE WAY
+        rHTML never refuses a page. It complains, works around the mistake and
+        shows the rest. Every complaint is listed at the end of the page with
+        its line, in a box called Damage Control, and RustyJoe's status bar
+        shows the first one. These are the complaints:
+    ANYWAY
+
+    LET ME COUNT
+        FIRST "You started something you couldn't finish. A paragraph, box, list or style was never closed."
+        ANOTHER "I don't speak whatever that was. The line starts with no instruction rHTML knows."
+        ANOTHER "Use your imagination. A picture has no address, or one that is refused."
+        ANOTHER "That's not a colour. Be serious. It was not."
+        ANOTHER "How deep does this rabbit hole go? Boxes are more than 16 deep."
+        ANOTHER "A bold artistic decision. There is nothing on the page."
+        FINALLY "Have you considered gardening? An instruction is out of place, or the words after it are wrong."
+    I LOST COUNT
+
+    BY THE WAY
+        And when there is nothing to complain about, the status bar says:
+        Surprisingly, that worked.
+    ANYWAY
+
+    GO AWAY "broken.mess" AS "See a page that gets nearly everything wrong"
+
+    MOVING ON
+
+    ALSO "10. Putting a page on the web"
+
+    LET ME COUNT
+        FIRST "Save the page as UTF-8, in a file whose name ends in .mess."
+        ANOTHER "Put it on a public https site. RustyJoe opens nothing else."
+        ANOTHER "Have the site send it as text/x-hopeless; charset=utf-8. A site that has never heard of rHTML sends a .mess file as plain text, and that works too."
+        FINALLY "Keep it under about 260,000 characters. A longer page is shown as its source."
+    I LOST COUNT
+
+    MOVING ON
+
+    ALSO "11. Not yet"
+
+    BY THE WAY
+        rHTML has no scripts and no forms. A page that asks for them gets
+        the second complaint on the list.
+    ANYWAY
+
+    GO AWAY "hello.mess" AS "Next: a whole page to copy from"
+
+    WHISPER "rHTML version 1.0-ish. Engine: Hopeless."
+THAT'S ALL

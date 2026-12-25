@@ -39,8 +39,10 @@ understands. See [rHTML](#rhtml) below.
 ## rHTML
 
 rHTML is written as an argument with the computer instead of in tags. The
-language is described in [crates/hopeless/README.md](crates/hopeless/README.md),
-and [hello.mess](crates/hopeless/examples/hello.mess) is a page in it.
+language is described in [crates/hopeless/README.md](crates/hopeless/README.md).
+Its tutorial, [tutorial.mess](crates/hopeless/examples/tutorial.mess), is
+written in rHTML itself, and [hello.mess](crates/hopeless/examples/hello.mess)
+is a short page to copy from.
 
 ```text
 OH DEAR

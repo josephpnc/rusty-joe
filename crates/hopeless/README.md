@@ -44,7 +44,18 @@ OH DEAR
 THAT'S ALL
 ```
 
-[examples/hello.mess](examples/hello.mess) uses everything below.
+## The tutorial
+
+[examples/tutorial.mess](examples/tutorial.mess) teaches the language and is
+written in it: each lesson shows what to write and, right under it, what
+RustyJoe makes of that. It links to two more pages in the same folder:
+[hello.mess](examples/hello.mess), a short page to copy from, and
+[broken.mess](examples/broken.mess), which earns every complaint the engine
+has, on purpose.
+
+To read the tutorial as a page, put the `examples` folder on a public https
+site and open `tutorial.mess` in RustyJoe. Anywhere else, it reads as its own
+source.
 
 ## Rules
 

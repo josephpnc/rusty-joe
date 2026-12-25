@@ -27,6 +27,51 @@ fn the_example_that_ships_is_clean() {
     assert!(!page.html.contains("damage-control\">"));
 }
 
+/// The tutorial is written in rHTML, so it had better be right.
+#[test]
+fn the_tutorial_is_clean() {
+    let page = compile(include_str!("../examples/tutorial.mess"));
+    assert_eq!(page.complaints, []);
+    assert!(page.html.contains("<title>rHTML: the tutorial</title>"));
+    // What it tells the reader to write is shown word for word...
+    assert!(page.html.contains("<li>LISTEN UP &quot;Hello World&quot; BUT</li>"));
+    assert!(page.html.contains("<li>SHOUT &quot;She said \\&quot;no\\&quot;.&quot;</li>"));
+    assert!(page.html.contains("<li>SHOUT \u{201C}She said &quot;no&quot;.\u{201D}</li>"));
+    // ...and is on the page for real as well.
+    assert!(page.html.contains(
+        "<h1 style=\"font-size:48px;color:red;text-align:center;\">Hello World</h1>"
+    ));
+    assert_eq!(page.html.matches("<strong>She said &quot;no&quot;.</strong>").count(), 2);
+}
+
+/// The tutorial's page of mistakes makes every complaint a page can earn.
+/// Only a page with nothing on it is told that it is a bold artistic decision.
+#[test]
+fn the_page_of_mistakes_earns_every_complaint() {
+    use Insult::*;
+    let source = include_str!("../examples/broken.mess");
+    let line = |text: &str| source.lines().position(|line| line.trim() == text).unwrap() + 1;
+    assert_eq!(
+        complaints(source),
+        [
+            (line("BLINK \"Nobody will ever see this.\""), Unknown),
+            (line("ANGRIER \"furious\""), NotAColour),
+            (line("LOOK AT THIS"), MissingImage),
+            (line("WHISPER no quotation marks here"), Syntax),
+            (line("GO AWAY \"javascript:alert(1)\" AS \"A link that wanted to be a script\""), Syntax),
+            (line("HERE'S THE THING") + MAX_DEPTH, TooDeep),
+            (line("LET ME COUNT"), Unfinished),
+            // The page's last paragraph, and then the page itself.
+            (source.lines().count() - 1, Unfinished),
+            (2, Unfinished),
+        ]
+    );
+    let html = compile(source).html;
+    assert!(html.contains("<strong>Seventeen boxes deep, or so it thinks.</strong>"));
+    assert!(html.contains("<a href=\"tutorial.mess\" rel=\"noreferrer\">Back to the tutorial</a>"));
+    assert!(!html.contains("javascript:"));
+}
+
 #[test]
 fn every_instruction_becomes_its_html() {
     let source = r#"OH DEAR
