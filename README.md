@@ -26,12 +26,48 @@ One window, one page. Address bar, back, forward, reload, stop, zoom, copy and
 paste. No tabs, bookmarks, history, downloads, uploads, extensions, saved
 passwords, printing, camera, microphone or location.
 
+It also reads rHTML (Rusty HTML), a markup language no other browser
+understands. See [rHTML](#rhtml) below.
+
 | Command | Shortcut |
 |---|---|
 | Type an address | ⌘L |
 | Back / Forward | ⌘[ / ⌘] |
 | Reload / Stop | ⌘R / ⌘. |
 | Zoom in / out / actual size | ⌘+ / ⌘− / ⌘0 |
+
+## rHTML
+
+rHTML is written as an argument with the computer instead of in tags. The
+language is described in [crates/hopeless/README.md](crates/hopeless/README.md),
+and [hello.mess](crates/hopeless/examples/hello.mess) is a page in it.
+
+```text
+OH DEAR
+    CALL ME "My First Website"
+    LISTEN UP "Welcome to my website"
+    BY THE WAY
+        I have absolutely no idea what I'm doing.
+    ANYWAY
+THAT'S ALL
+```
+
+RustyJoe treats a document as rHTML when the site sends it as
+`text/x-hopeless`, or as plain text from an address that ends in `.mess`,
+which is what a server that has never heard of the language does. Like every
+page, it has to come from a public https site. Other browsers show the source.
+
+WebKit shows such a document as plain text, which runs nothing. When the text
+has arrived, the app reads it, turns it into HTML and CSS with the `hopeless`
+crate, and puts that in the text's place, in the same document. The loading
+screen stays up until then. The status bar gives the engine's verdict, and the
+page ends with a list of every mistake, by line. A document with mistakes
+still becomes a page, made of whatever could be understood. If the document
+cannot be read, or is longer than about 260,000 characters, it stays on show
+as plain text.
+
+Ordinary pages do not come near any of this: WebKit loads and draws them as
+before.
 
 ## Security rules and their tests
 
@@ -52,11 +88,14 @@ below except the last three rows, which have scripts of their own.
 | A crashed page is never restarted unasked | `tests/refusals.rs` |
 | Right-click menu cut down; dropped files and links ignored | `tests/web_view.rs` |
 | Sandboxed, with two permissions: outgoing network, and asking the macOS service that knows which sites are reported as dangerous | `scripts/build.sh` |
-| Malformed addresses cannot crash or slip past the policy | `scripts/fuzz.sh` |
+| Only an rHTML document is ever rewritten by the app; every other page is left to WebKit | `tests/rhtml.rs` |
+| Nothing in an rHTML document reaches its page as a script, a frame, a form, a tag or CSS of its own choosing; links and pictures cannot be `javascript:` or `data:` | `hopeless/tests/compile.rs`, `tests/rhtml.rs` |
+| Malformed addresses cannot crash or slip past the policy; nor can malformed rHTML crash the engine or get a tag past it | `scripts/fuzz.sh` |
 | Nothing from a session is left on disk | `scripts/traces.sh` |
 | No address reaches the system log | `scripts/traces.sh` |
 
-`tests/refusals.rs` runs a hostile web site on this Mac. It is plain http on a
+`tests/refusals.rs` runs a hostile web site on this Mac, and `tests/rhtml.rs`
+serves rHTML documents and ordinary pages the same way. It is plain http on a
 loopback address, which the browser refuses, so test builds let that one
 address through (the `test-origin` flag). The app refuses to start if it was
 built with the flag.
@@ -83,6 +122,14 @@ built with the flag.
 - The app needs macOS to say which load an address belongs to. macOS 26 does
   so only under an unpublished name (`_mainFrameNavigation`), which macOS 27
   publishes. If neither is there, the app refuses to start.
+- To read an rHTML document, the app runs two fixed scripts of its own in it
+  (`src/rhtml.rs`). They run in no other kind of page, apart from any script of
+  the page, and take the document only as text. Pages still have no way to
+  call into the app.
+- rHTML has no scripts and no forms, and a `PRESS ME` button does nothing. A
+  document inside a frame is not converted.
+- An rHTML document should be sent as UTF-8 and say so (`charset=utf-8`).
+  Without that, letters beyond ASCII may come out wrong.
 - A login written into a link (`https://name@site/`) cannot be refused, because
   WebKit removes it before the app sees the address. The domain on show is
   always the real one.
@@ -90,11 +137,14 @@ built with the flag.
 ## Layout
 
 - `crates/address-policy`: decides which addresses may be opened. Safe Rust only.
+- `crates/hopeless`: the rHTML engine. Turns a document into HTML and CSS.
+  Safe Rust only, no dependencies.
 - `crates/rusty-joe`: the app. `hardening.rs` and `protection.rs` hold the
   WebKit settings, `requests.rs` the rules for what pages may fetch,
-  `navigation.rs` the per-navigation decision, `browser.rs` the controller,
+  `navigation.rs` the per-navigation decision, `rhtml.rs` the reading and
+  replacing of rHTML documents, `browser.rs` the controller,
   `ui.rs` and `paint.rs` the window.
 - `scripts`: the build, and the checks with scripts of their own.
   `in-sandbox.sh` runs a test inside a copy of the signed app.
-- `fuzz`: the fuzzer for the address policy.
+- `fuzz`: the fuzzers for the address policy and the rHTML engine.
 - `macos`: Info.plist, permissions, fonts and the icon.

@@ -14,6 +14,10 @@ harness = false
 name = "refusals"
 harness = false
 
+[[test]]
+name = "rhtml"
+harness = false
+
 # Run twice: with the others, and inside the app's sandbox (scripts/in-sandbox.sh).
 [[test]]
 name = "sandbox"
@@ -22,6 +26,8 @@ harness = false
 # Apple framework bindings, with only the classes the app uses switched on.
 [dependencies]
 address-policy = { path = "../address-policy" }
+# Turns rHTML documents into HTML and CSS for WebKit to draw.
+hopeless = { path = "../hopeless" }
 objc2 = "0.6.5"
 # Lets WebKit hand its "allow or cancel" callback to Rust.
 block2 = "0.6.2"
@@ -44,6 +50,7 @@ features = [
     "NSTimer",
     "NSURL",
     "NSURLRequest",
+    "NSURLResponse",
 ]
 
 [dependencies.objc2-app-kit]
@@ -86,6 +93,7 @@ features = [
     "objc2-core-foundation",
     "WKBackForwardList",
     "WKBackForwardListItem",
+    "WKContentWorld",
     "WKContentRuleList",
     "WKContentRuleListStore",
     "WKFrameInfo",

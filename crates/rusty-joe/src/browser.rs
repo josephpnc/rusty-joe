@@ -2,14 +2,16 @@
 //! the buttons and menus, and decides what WebKit may do. Every refusal ends
 //! here, either silently or as a screen the app draws.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
 
 use address_policy::{Address, Refusal};
 use block2::DynBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{
+    DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel,
+};
 use objc2_app_kit::{NSControl, NSView, NSWorkspace};
 use objc2_foundation::{NSError, NSObject, NSObjectProtocol, NSRect, NSString, NSTimer};
 use objc2_web_kit::{
@@ -21,7 +23,7 @@ use objc2_web_kit::{
 
 use crate::navigation::{self, Decision, Target};
 use crate::ui::{Chrome, Plate};
-use crate::{freshness, hardening, page_view, paint};
+use crate::{freshness, hardening, page_view, paint, rhtml};
 
 /// Why the refusal screen is up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -221,6 +223,20 @@ struct State {
     zoom: f64,
 }
 
+/// How far an rHTML document has come on its way to being a page (see
+/// `rhtml.rs`). Every other page stays at `No` and is left to WebKit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Conversion {
+    No,
+    /// WebKit has an answer for the load in hand, and it is rHTML.
+    Expected,
+    /// The document is arriving as plain text, under the loading screen.
+    Arriving,
+    /// The text is being read and turned into a page. The number tells this
+    /// attempt from any earlier one that has yet to report back.
+    Running(u64),
+}
+
 pub struct Ivars {
     web_view: Retained<WKWebView>,
     chrome: Chrome,
@@ -229,6 +245,9 @@ pub struct Ivars {
     /// fails. While the loading screen is up for it, the page underneath may
     /// start no load of its own.
     asked: RefCell<Option<Retained<WKNavigation>>>,
+    conversion: Cell<Conversion>,
+    /// How many conversions have been started.
+    conversions: Cell<u64>,
     timer: RefCell<Option<Retained<NSTimer>>>,
 }
 
@@ -450,8 +469,16 @@ define_class!(
             response: &WKNavigationResponse,
             decision_handler: &DynBlock<dyn Fn(WKNavigationResponsePolicy)>,
         ) {
-            // SAFETY: a plain getter with no arguments.
-            if unsafe { response.canShowMIMEType() } {
+            // SAFETY: plain getters with no arguments.
+            let (can_show, page, answer) = unsafe {
+                (response.canShowMIMEType(), response.isForMainFrame(), response.response())
+            };
+            if can_show {
+                // WebKit shows rHTML as plain text. Once that has arrived,
+                // the app turns it into the page it describes.
+                if page && rhtml::is_rhtml(&answer) {
+                    self.ivars().conversion.set(Conversion::Expected);
+                }
                 decision_handler.call((WKNavigationResponsePolicy::Allow,));
             } else {
                 decision_handler.call((WKNavigationResponsePolicy::Cancel,));
@@ -482,11 +509,22 @@ define_class!(
                 let text = NSString::from_str(address.as_str());
                 self.ivars().chrome.address.setStringValue(&text);
             }
-            self.show_page();
+            if self.ivars().conversion.get() == Conversion::Expected {
+                // The document's text stays out of sight until it is a page.
+                self.ivars().conversion.set(Conversion::Arriving);
+                self.with(|state| state.screen = Screen::Loading);
+                self.refresh();
+            } else {
+                self.ivars().conversion.set(Conversion::No);
+                self.show_page();
+            }
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
         fn did_finish(&self, _web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
+            if self.ivars().conversion.get() == Conversion::Arriving {
+                self.convert();
+            }
             self.refresh();
         }
 
@@ -513,6 +551,13 @@ define_class!(
 
         #[unsafe(method(webView:didFailNavigation:withError:))]
         fn did_fail(&self, _web_view: &WKWebView, _navigation: Option<&WKNavigation>, _error: &NSError) {
+            // An rHTML document that did not arrive whole is shown as far as
+            // it came, as the plain text WebKit made of it.
+            if self.ivars().conversion.get() == Conversion::Arriving
+                && self.screen() == Screen::Loading
+            {
+                self.converted(None);
+            }
             self.refresh();
         }
 
@@ -588,6 +633,8 @@ impl Browser {
             chrome,
             state: RefCell::new(state),
             asked: RefCell::new(None),
+            conversion: Cell::new(Conversion::No),
+            conversions: Cell::new(0),
             timer: RefCell::new(None),
         };
         let this = Self::alloc(mtm).set_ivars(ivars);
@@ -680,6 +727,7 @@ impl Browser {
     /// Starts a load. `asked` says that the user asked for it, by typing the
     /// address or trying it again, and not a page.
     fn load(&self, address: &Address, asked: bool) {
+        self.ivars().conversion.set(Conversion::No);
         self.with(|state| {
             state.screen = state.while_loading(address.host());
             state.host = address.host().to_owned();
@@ -698,6 +746,8 @@ impl Browser {
 
     /// WebKit has started on a page, or been redirected to another.
     fn started(&self) {
+        // Whatever was being converted belongs to the load before this one.
+        self.ivars().conversion.set(Conversion::No);
         let address = self.page_address();
         self.with(|state| {
             state.note = None;
@@ -731,6 +781,7 @@ impl Browser {
     /// Back to whatever is really there: the page, or the start screen.
     fn settle(&self) {
         self.ivars().asked.take();
+        self.ivars().conversion.set(Conversion::No);
         if self.with(|state| state.shown.is_some()) {
             self.show_page();
         } else {
@@ -758,6 +809,50 @@ impl Browser {
             }
         });
         self.refresh();
+    }
+
+    /// Turns the rHTML document that has just arrived into the page it
+    /// describes. WebKit holds it as plain text, covered by the loading
+    /// screen. If anything goes wrong on the way, that text is what shows:
+    /// what any other browser would have made of the document.
+    fn convert(&self) {
+        let ivars = self.ivars();
+        let attempt = ivars.conversions.get() + 1;
+        ivars.conversions.set(attempt);
+        ivars.conversion.set(Conversion::Running(attempt));
+
+        let (mtm, this) = (self.mtm(), self.retain());
+        rhtml::read(&ivars.web_view, mtm, move |source| {
+            if !this.is_converting(attempt) {
+                return;
+            }
+            let Some(source) = source else {
+                return this.converted(None);
+            };
+            let page = hopeless::compile(&source);
+            let (verdict, again) = (page.verdict(), this.clone());
+            rhtml::write(&this.ivars().web_view, mtm, &source, &page.html, move |written| {
+                if again.is_converting(attempt) {
+                    again.converted(written.then_some(verdict));
+                }
+            });
+        });
+    }
+
+    /// Whether the given attempt at a conversion is still the one in hand,
+    /// with the user still waiting for it. Stop, a refusal or another load
+    /// each end that.
+    fn is_converting(&self, attempt: u64) -> bool {
+        self.ivars().conversion.get() == Conversion::Running(attempt)
+            && self.screen() == Screen::Loading
+    }
+
+    /// Ends a conversion and puts the document on show: as a page, with the
+    /// engine's verdict in the status bar, or as its plain text.
+    fn converted(&self, verdict: Option<&'static str>) {
+        self.ivars().conversion.set(Conversion::No);
+        self.with(|state| state.note = verdict);
+        self.show_page();
     }
 
     /// Goes to the page before this one and says whether there was one.

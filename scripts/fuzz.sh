@@ -1,5 +1,6 @@
 #!/bin/sh
-# Fuzzes the address policy on several cores. Usage: scripts/fuzz.sh [seconds]
+# Fuzzes the address policy and then the rHTML engine, each on several cores
+# and for the given time. Usage: scripts/fuzz.sh [seconds]
 set -eu
 cd "$(dirname "$0")/../fuzz"
 
@@ -14,10 +15,13 @@ cargo build --release --locked
 
 # A few cores only, so the Mac stays usable. The first crash stops every worker.
 workers=3
-mkdir -p corpus artifacts
+mkdir -p corpus rhtml-corpus artifacts
 target/aarch64-apple-darwin/release/address corpus \
     -fork="$workers" -max_total_time="${1:-50}" -max_len=512 -timeout=5 \
     -dict=address.dict -artifact_prefix=artifacts/
+target/aarch64-apple-darwin/release/rhtml rhtml-corpus \
+    -fork="$workers" -max_total_time="${1:-50}" -max_len=4096 -timeout=5 \
+    -dict=rhtml.dict -artifact_prefix=artifacts/
 
 # With several workers, libFuzzer's exit code reads as 0 even after a crash, so
 # look for the crash files instead. Old ones count until they are dealt with.

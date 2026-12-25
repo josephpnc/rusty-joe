@@ -9,4 +9,5 @@ pub mod page_view;
 pub mod paint;
 pub mod protection;
 pub mod requests;
+pub mod rhtml;
 pub mod ui;

@@ -9,12 +9,20 @@ publish = false
 
 [dependencies]
 address-policy = { path = "../crates/address-policy" }
+hopeless = { path = "../crates/hopeless" }
 # Coverage-guided fuzzing engine from the rust-fuzz project.
 libfuzzer-sys = "0.4.13"
 
 [[bin]]
 name = "address"
 path = "fuzz_targets/address.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rhtml"
+path = "fuzz_targets/rhtml.rs"
 test = false
 doc = false
 bench = false

@@ -2,5 +2,6 @@
 /.tools
 /fuzz/target
 /fuzz/corpus
+/fuzz/rhtml-corpus
 /fuzz/artifacts
 .DS_Store

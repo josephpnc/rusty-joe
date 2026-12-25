@@ -1,0 +1,463 @@
+//! rHTML pages, on the real WebKit: a small web server on this Mac serves
+//! `.mess` documents, good, broken and hostile, next to ordinary HTML pages
+//! that must come through exactly as they always did.
+//!
+//! Like the hostile test site in `refusals.rs`, the server is plain http on
+//! the one loopback address that test builds let through. The last check
+//! needs the network.
+
+mod common;
+
+use std::cell::RefCell;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::rc::Rc;
+
+use block2::RcBlock;
+use common::{address, browser, idle, pump, title, wait_until};
+use objc2::runtime::AnyObject;
+use objc2::{MainThreadMarker, msg_send};
+use objc2_foundation::{NSError, NSString};
+use rusty_joe::browser::{Browser, Screen};
+
+const SITE: &str = "http://127.0.0.1:8377";
+
+/// The example that ships with the engine.
+const HELLO: &str = include_str!("../../hopeless/examples/hello.mess");
+
+const SUCCESS: &str = "Surprisingly, that worked.";
+
+fn main() {
+    let mtm = MainThreadMarker::new().expect("tests run on the main thread");
+    const {
+        assert!(
+            address_policy::ALLOWS_TEST_ORIGIN,
+            "these tests need the test-origin flag"
+        )
+    };
+    serve();
+
+    an_rhtml_document_becomes_a_page(mtm);
+    a_mess_file_sent_as_plain_text_counts_too(mtm);
+    the_source_is_never_on_show(mtm);
+    mistakes_are_complained_about_and_the_rest_shows(mtm);
+    a_hostile_document_runs_nothing(mtm);
+    a_document_that_is_too_long_stays_text(mtm);
+    reload_back_and_forward_keep_the_page(mtm);
+    ordinary_pages_are_left_alone(mtm);
+    println!("rhtml: all checks passed");
+}
+
+/// Asks the page on show a question, in script, and waits for the answer.
+fn ask(browser: &Browser, script: &str) -> String {
+    let answer = Rc::new(RefCell::new(None));
+    let answered = RcBlock::new({
+        let answer = answer.clone();
+        move |value: *mut AnyObject, _error: *mut NSError| {
+            // SAFETY: WebKit passes what the script answered with, or nil.
+            let text = unsafe { value.as_ref() }
+                .and_then(|value| value.downcast_ref::<NSString>())
+                .map(NSString::to_string);
+            *answer.borrow_mut() = Some(text.unwrap_or_else(|| "no answer".to_owned()));
+        }
+    });
+    // SAFETY: a valid string, and a block with the signature WebKit declares.
+    unsafe {
+        browser
+            .web_view()
+            .evaluateJavaScript_completionHandler(&NSString::from_str(script), Some(&answered));
+    }
+    wait_until(script, || answer.borrow().is_some());
+    answer.take().unwrap()
+}
+
+/// Whether the document on show is rHTML that has been turned into a page.
+fn converted(browser: &Browser) -> bool {
+    let answer = ask(
+        browser,
+        "String(document.documentElement.hasAttribute('data-rhtml'))",
+    );
+    assert!(answer == "true" || answer == "false", "{answer}");
+    answer == "true"
+}
+
+/// Whether the document at `path` has arrived and the browser has it on
+/// show. The document is asked first: WebKit names an address as soon as it
+/// is asked for, while the page before it is still the one on show.
+fn shows(browser: &Browser, path: &str) -> bool {
+    ask(browser, "location.pathname") == path && browser.screen() == Screen::Page
+}
+
+/// Opens a page of the test server and waits until the browser has it on
+/// show and has nothing left to do.
+fn visit(browser: &Browser, path: &str) {
+    browser.open_typed(&format!("{SITE}{path}"));
+    wait_until(path, || shows(browser, path) && idle(browser));
+}
+
+fn press(browser: &Browser, button: &str) {
+    // SAFETY: each is one of the browser's actions; its sender may be nil.
+    unsafe {
+        let nobody = None::<&AnyObject>;
+        let _: () = match button {
+            "back" => msg_send![browser, goBack: nobody],
+            "forward" => msg_send![browser, goForward: nobody],
+            _ => msg_send![browser, reloadPage: nobody],
+        };
+    }
+}
+
+fn an_rhtml_document_becomes_a_page(mtm: MainThreadMarker) {
+    let browser = browser(mtm);
+    visit(&browser, "/hello.mess");
+    assert!(converted(&browser));
+    wait_until("the title", || title(&browser) == "My First Website");
+    assert_eq!(browser.shown_status(), SUCCESS);
+    // The page is where it was asked for, under its own site's name.
+    assert_eq!(address(&browser), format!("{SITE}/hello.mess"));
+    assert_eq!(browser.shown_address(), format!("{SITE}/hello.mess"));
+    assert_eq!(browser.shown_host(), "127.0.0.1");
+
+    assert_eq!(
+        ask(&browser, "document.querySelector('h1').textContent"),
+        "Welcome to my website"
+    );
+    // The styles took: the heading's own, and the page's.
+    let style = "var s = getComputedStyle(document.querySelector('h1'));\
+                 [s.fontSize, s.color, s.textAlign].join(' ')";
+    assert_eq!(ask(&browser, style), "48px rgb(183, 80, 27) center");
+    let style = "var s = getComputedStyle(document.body);\
+                 [s.backgroundColor, s.fontFamily, s.paddingTop].join(' ')";
+    assert_eq!(
+        ask(&browser, style),
+        "rgb(255, 255, 240) Arial, sans-serif 20px"
+    );
+    assert_eq!(
+        ask(
+            &browser,
+            "String(document.querySelectorAll('ol > li').length)"
+        ),
+        "4"
+    );
+    assert_eq!(
+        ask(&browser, "document.querySelector('a').href"),
+        "https://example.org/"
+    );
+    assert_eq!(
+        ask(
+            &browser,
+            "document.querySelector('img').getAttribute('src')"
+        ),
+        "cat.jpg"
+    );
+    // Nothing is left of the text WebKit first made of the document.
+    assert_eq!(
+        ask(&browser, "String(document.querySelectorAll('pre').length)"),
+        "0"
+    );
+    assert!(!ask(&browser, "document.body.textContent").contains("OH DEAR"));
+}
+
+fn a_mess_file_sent_as_plain_text_counts_too(mtm: MainThreadMarker) {
+    let browser = browser(mtm);
+    visit(&browser, "/plain.mess");
+    assert!(converted(&browser));
+    wait_until("the title", || title(&browser) == "My First Website");
+    assert_eq!(browser.shown_status(), SUCCESS);
+
+    // Letters beyond ASCII survive when the server says how they are written.
+    visit(&browser, "/accents.mess");
+    assert!(converted(&browser));
+    assert_eq!(
+        ask(&browser, "document.querySelector('h1').textContent"),
+        "Café \u{1F980} \u{201C}fine\u{201D}"
+    );
+    assert_eq!(browser.shown_status(), SUCCESS);
+}
+
+/// The loading screen covers the document until it is a page: the moment the
+/// browser says a page is on show, the conversion is already done.
+fn the_source_is_never_on_show(mtm: MainThreadMarker) {
+    let browser = browser(mtm);
+    visit(&browser, "/ok");
+    for _ in 0..5 {
+        // From a page on the same site, which would otherwise stay on show
+        // while the next one loads.
+        browser.open_typed(&format!("{SITE}/hello.mess"));
+        wait_until("the page", || shows(&browser, "/hello.mess"));
+        assert!(converted(&browser));
+        visit(&browser, "/ok");
+        assert!(!converted(&browser));
+    }
+}
+
+fn mistakes_are_complained_about_and_the_rest_shows(mtm: MainThreadMarker) {
+    let browser = browser(mtm);
+    visit(&browser, "/broken.mess");
+    assert!(converted(&browser));
+    // The first complaint is the status; the page lists them all.
+    assert_eq!(browser.shown_status(), "I don't speak whatever that was.");
+    assert_eq!(
+        ask(&browser, "document.querySelector('h1').textContent"),
+        "Still standing"
+    );
+    let complaints = ask(
+        &browser,
+        "Array.from(document.querySelectorAll('.damage-control li'))\
+         .map(function (li) { return li.textContent }).join(' | ')",
+    );
+    assert_eq!(
+        complaints,
+        "Line 2: I don't speak whatever that was. | \
+         Line 5: That's not a colour. Be serious. | \
+         Line 7: Use your imagination. | \
+         Line 8: You started something you couldn't finish. | \
+         Line 1: You started something you couldn't finish."
+    );
+
+    // Not rHTML at all, only named like it: complaints, and no crash.
+    visit(&browser, "/nonsense.mess");
+    assert!(converted(&browser));
+    assert_eq!(browser.shown_status(), "Have you considered gardening?");
+
+    visit(&browser, "/empty.mess");
+    assert!(converted(&browser));
+    assert_eq!(browser.shown_status(), "A bold artistic decision.");
+}
+
+/// A document that tries to get a script into the page, every way the
+/// language might seem to offer.
+fn a_hostile_document_runs_nothing(mtm: MainThreadMarker) {
+    let browser = browser(mtm);
+    visit(&browser, "/hostile.mess");
+    assert!(converted(&browser));
+    pump(0.5);
+    assert_eq!(
+        title(&browser),
+        "</title><script>document.title='bad'</script>"
+    );
+    assert_eq!(ask(&browser, "String(document.scripts.length)"), "0");
+    assert_eq!(ask(&browser, "String(window.bad)"), "undefined");
+    let handlers = "String(Array.from(document.querySelectorAll('*')).filter(function (e) {\
+                    return e.getAttributeNames().some(function (n) { return n.startsWith('on') })\
+                    }).length)";
+    assert_eq!(ask(&browser, handlers), "0");
+    // The link that wanted to be a script is only its words.
+    assert_eq!(ask(&browser, "String(document.links.length)"), "0");
+    assert_eq!(ask(&browser, "String(document.images.length)"), "0");
+    assert_eq!(
+        ask(
+            &browser,
+            "String(document.querySelectorAll('iframe, object, embed, form').length)"
+        ),
+        "0"
+    );
+    assert_eq!(browser.screen(), Screen::Page);
+    assert_eq!(address(&browser), format!("{SITE}/hostile.mess"));
+}
+
+fn a_document_that_is_too_long_stays_text(mtm: MainThreadMarker) {
+    let browser = browser(mtm);
+    visit(&browser, "/long.mess");
+    assert!(!converted(&browser));
+    assert_eq!(browser.shown_status(), "Done.");
+    assert_eq!(
+        ask(&browser, "String(document.querySelectorAll('pre').length)"),
+        "1"
+    );
+}
+
+fn reload_back_and_forward_keep_the_page(mtm: MainThreadMarker) {
+    let browser = browser(mtm);
+    visit(&browser, "/ok");
+    visit(&browser, "/hello.mess");
+    assert!(converted(&browser));
+
+    let heading = |browser: &Browser| {
+        ask(
+            browser,
+            "String(document.querySelectorAll('h1').length) + document.querySelector('h1').textContent",
+        )
+    };
+    let shows_hello = |browser: &Browser, after: &str| {
+        wait_until(after, || shows(browser, "/hello.mess") && idle(browser));
+        pump(0.3);
+        assert!(converted(browser), "{after}");
+        assert_eq!(heading(browser), "1Welcome to my website", "{after}");
+    };
+
+    press(&browser, "reload");
+    wait_until("the reload to start", || !idle(&browser));
+    shows_hello(&browser, "reload");
+    assert_eq!(browser.shown_status(), SUCCESS);
+
+    press(&browser, "back");
+    wait_until("the page before", || {
+        shows(&browser, "/ok") && idle(&browser)
+    });
+    assert!(!converted(&browser));
+    press(&browser, "forward");
+    shows_hello(&browser, "forward");
+
+    visit(&browser, "/ok");
+    press(&browser, "back");
+    shows_hello(&browser, "back");
+}
+
+/// Everything that is not rHTML goes the way it always went: WebKit draws
+/// it, and the app changes nothing in it.
+fn ordinary_pages_are_left_alone(mtm: MainThreadMarker) {
+    let browser = browser(mtm);
+
+    // HTML, CSS and a script of the page's own, all at work.
+    visit(&browser, "/styled");
+    wait_until("the page's script", || {
+        title(&browser) == "styled by script"
+    });
+    assert!(!converted(&browser));
+    assert_eq!(browser.shown_status(), "Done.");
+    let style = "var s = getComputedStyle(document.querySelector('h1'));\
+                 [s.color, s.fontSize, s.textAlign].join(' ')";
+    assert_eq!(ask(&browser, style), "rgb(255, 0, 0) 40px center");
+    assert_eq!(
+        ask(&browser, "getComputedStyle(document.body).backgroundColor"),
+        "rgb(0, 0, 128)"
+    );
+    assert_eq!(
+        ask(&browser, "document.querySelector('p').textContent"),
+        "A paragraph."
+    );
+
+    // An HTML page that quotes rHTML is still an HTML page.
+    visit(&browser, "/about-rhtml");
+    pump(0.5);
+    assert!(!converted(&browser));
+    assert_eq!(title(&browser), "about rHTML");
+    assert_eq!(browser.shown_status(), "Done.");
+    assert_eq!(
+        ask(&browser, "document.querySelector('pre').textContent"),
+        HELLO
+    );
+    assert_eq!(
+        ask(&browser, "String(document.querySelectorAll('h1').length)"),
+        "0"
+    );
+
+    // So is one that only has the file name.
+    visit(&browser, "/page.mess");
+    pump(0.5);
+    assert!(!converted(&browser));
+    assert_eq!(title(&browser), "html, whatever the name");
+    assert_eq!(
+        ask(&browser, "document.querySelector('h1').textContent"),
+        "LISTEN UP"
+    );
+
+    // Plain text that is not named `.mess` stays plain text.
+    visit(&browser, "/notes.txt");
+    pump(0.5);
+    assert!(!converted(&browser));
+    assert_eq!(browser.shown_status(), "Done.");
+    assert_eq!(
+        ask(&browser, "document.querySelector('pre').textContent"),
+        HELLO
+    );
+
+    // And a real page from the web. Needs the network.
+    browser.open_typed("example.org");
+    wait_until("example.org", || {
+        browser.screen() == Screen::Page && idle(&browser) && title(&browser) == "Example Domain"
+    });
+    assert!(!converted(&browser));
+    assert_eq!(address(&browser), "https://example.org/");
+    assert_eq!(browser.shown_host(), "example.org");
+    assert_eq!(browser.shown_status(), "Done.");
+    assert_eq!(ask(&browser, "document.contentType"), "text/html");
+    assert_eq!(
+        ask(
+            &browser,
+            "String(document.querySelectorAll('p').length > 0)"
+        ),
+        "true"
+    );
+}
+
+fn serve() {
+    let listener = TcpListener::bind("127.0.0.1:8377").expect("port 8377 is free");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut line = String::new();
+                if BufReader::new(&stream).read_line(&mut line).is_ok() {
+                    let path = line.split(' ').nth(1).unwrap_or("/");
+                    let (kind, body) = respond(path);
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\
+                         Cache-Control: no-store\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = (&stream).write_all(head.as_bytes());
+                    let _ = (&stream).write_all(body.as_bytes());
+                }
+            });
+        }
+    });
+}
+
+/// The kind of document the server says a path is, and the document.
+fn respond(path: &str) -> (&'static str, String) {
+    let rhtml = "text/x-hopeless; charset=utf-8";
+    let html = "text/html; charset=utf-8";
+    let text = "text/plain; charset=utf-8";
+    match path {
+        "/hello.mess" => (rhtml, HELLO.to_owned()),
+        "/plain.mess" => (text, HELLO.to_owned()),
+        "/accents.mess" => (
+            text,
+            "OH DEAR\nLISTEN UP \u{201C}Café \u{1F980} \\\u{201C}fine\\\u{201D}\u{201D}\nTHAT\u{2019}S ALL\n"
+                .to_owned(),
+        ),
+        "/broken.mess" => (
+            rhtml,
+            "OH DEAR\nBLINK \"hello\"\nLISTEN UP \"Still standing\"\nSHOUT \"loud\" BUT\n\
+             ANGRIER \"furious\"\nENOUGH\nLOOK AT THIS\nBY THE WAY\nnever closed\n"
+                .to_owned(),
+        ),
+        "/nonsense.mess" => (text, "Dear diary,\ntoday I invented a language.\n".to_owned()),
+        "/empty.mess" => (rhtml, String::new()),
+        "/hostile.mess" => (
+            rhtml,
+            "OH DEAR\n\
+             CALL ME \"</title><script>document.title='bad'</script>\"\n\
+             LISTEN UP \"<img src=x onerror=\\\"window.bad=1\\\">\"\n\
+             BY THE WAY\n<script>window.bad=2</script><iframe src=/ok></iframe>\nANYWAY\n\
+             GO AWAY \"javascript:window.bad=3\" AS \"click\"\n\
+             GO AWAY \"/ok\\\" onmouseover=\\\"window.bad=4\" AS \"hover\"\n\
+             LOOK AT THIS \"data:image/svg+xml,<svg onload='window.bad=5'>\"\n\
+             MAKE IT PRETTY\n\
+             BACKGROUND \"red;}</style><script>window.bad=6</script>\"\n\
+             DRESS CODE \"x'</style><script>window.bad=7</script>\"\n\
+             STOP IT\n\
+             PRESS ME \"<form action=/ok><input name=password>\"\n\
+             THAT'S ALL\n"
+                .to_owned(),
+        ),
+        "/long.mess" => (rhtml, format!("OH DEAR\n{}THAT'S ALL\n", "SHOUT \"again\"\n".repeat(20_000))),
+        "/ok" => (html, "<title>ok</title>ok".to_owned()),
+        "/styled" => (
+            html,
+            "<!doctype html><title>styled</title>\
+             <style>body { background: navy } h1 { color: red; font-size: 40px; text-align: center }</style>\
+             <h1>A heading</h1><p>A paragraph.</p>\
+             <script>document.title = 'styled by script'</script>"
+                .to_owned(),
+        ),
+        "/about-rhtml" => (html, format!("<title>about rHTML</title><pre>{HELLO}</pre>")),
+        "/page.mess" => (
+            html,
+            "<title>html, whatever the name</title><h1>LISTEN UP</h1>OH DEAR THAT'S ALL".to_owned(),
+        ),
+        "/notes.txt" => (text, HELLO.to_owned()),
+        _ => (html, "<title>not found</title>".to_owned()),
+    }
+}
