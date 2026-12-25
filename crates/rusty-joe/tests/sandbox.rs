@@ -23,11 +23,11 @@ fn main() {
     let browser = browser(mtm);
     assert_eq!(hardening::check(browser.web_view()), Ok(()));
 
-    browser.open_typed("example.com");
-    wait_until("example.com", || {
+    browser.open_typed("example.org");
+    wait_until("example.org", || {
         browser.screen() == Screen::Page && title(&browser) == "Example Domain"
     });
-    assert_eq!(address(&browser), "https://example.com/");
+    assert_eq!(address(&browser), "https://example.org/");
 
     // Pages that are on the list of dangerous sites so that browsers can be
     // tested against them. The check asks a macOS service, which the sandbox

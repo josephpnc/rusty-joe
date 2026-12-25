@@ -186,13 +186,13 @@ fn loads_a_real_page_over_https(mtm: MainThreadMarker) {
     assert_eq!(browser.screen(), Screen::Start);
     assert_eq!(browser.shown_host(), "No site open");
 
-    browser.open_typed("http://example.com/");
+    browser.open_typed("http://example.org/");
     assert_eq!(browser.screen(), Screen::Loading);
-    wait_until("example.com", || {
+    wait_until("example.org", || {
         browser.screen() == Screen::Page && !title(&browser).is_empty()
     });
-    assert_eq!(address(&browser), "https://example.com/");
+    assert_eq!(address(&browser), "https://example.org/");
     assert_eq!(title(&browser), "Example Domain");
-    assert_eq!(browser.shown_host(), "example.com");
+    assert_eq!(browser.shown_host(), "example.org");
     assert_eq!(hardening::check(browser.web_view()), Ok(()));
 }

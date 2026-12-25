@@ -83,7 +83,7 @@ fn typed_refusals(mtm: MainThreadMarker) {
         ("192.168.1.1", Problem::NotAnAddress),
         ("file:///etc/passwd", Problem::WrongKind),
         ("javascript:alert(1)", Problem::WrongKind),
-        ("joe@example.com", Problem::ContainsLogin),
+        ("joe@example.org", Problem::ContainsLogin),
     ];
     for (text, problem) in cases {
         browser.open_typed(text);
@@ -130,7 +130,7 @@ fn redirects_are_checked(mtm: MainThreadMarker) {
     }
 }
 
-/// A page sends the browser to `https://bank.example@example.com/`. WebKit
+/// A page sends the browser to `https://bank.example@example.org/`. WebKit
 /// takes the part before the @ out of the address before the app sees it, so
 /// the app cannot refuse it. What matters is that the real site is on show.
 fn login_cannot_disguise_the_site(browser: &Browser, path: &str) {
@@ -141,8 +141,8 @@ fn login_cannot_disguise_the_site(browser: &Browser, path: &str) {
         _ => false,
     });
     if browser.screen() != Screen::Refused(Problem::ContainsLogin) {
-        assert_eq!(browser.shown_host(), "example.com", "{path}");
-        assert_eq!(address(browser), "https://example.com/", "{path}");
+        assert_eq!(browser.shown_host(), "example.org", "{path}");
+        assert_eq!(address(browser), "https://example.org/", "{path}");
     }
 }
 
@@ -192,9 +192,9 @@ fn the_page_stays_on_show_within_a_site(mtm: MainThreadMarker) {
     assert_eq!(browser.shown_host(), "127.0.0.1");
 
     // Another site is another matter: the old page is covered at once.
-    browser.open_typed("example.com");
+    browser.open_typed("example.org");
     assert_eq!(browser.screen(), Screen::Loading);
-    assert_eq!(browser.shown_host(), "example.com");
+    assert_eq!(browser.shown_host(), "example.org");
 }
 
 /// The address bar shows where the page really is, also after the page has
@@ -318,14 +318,14 @@ fn an_abandoned_load_names_nothing(mtm: MainThreadMarker) {
 
     // With no page open, stopping leads back to the start screen.
     let browser = browser(mtm);
-    browser.open_typed("example.com");
+    browser.open_typed("example.org");
     stop(&browser);
     assert_eq!(browser.screen(), Screen::Start);
     assert_eq!(browser.shown_host(), "No site open");
 
     let browser = fresh(mtm);
-    browser.open_typed("example.com");
-    assert_eq!(browser.shown_host(), "example.com");
+    browser.open_typed("example.org");
+    assert_eq!(browser.shown_host(), "example.org");
     stop(&browser);
     pump(0.5);
     assert_eq!(browser.screen(), Screen::Page);
@@ -349,12 +349,12 @@ fn a_page_cannot_cancel_a_typed_address(mtm: MainThreadMarker) {
     visit(&browser, "/trap", "trap");
     pump(0.3);
 
-    browser.open_typed("example.com");
+    browser.open_typed("example.org");
     wait_until("the typed address to open", || {
         browser.screen() == Screen::Page && title(&browser) == "Example Domain"
     });
-    assert_eq!(browser.shown_host(), "example.com");
-    assert_eq!(address(&browser), "https://example.com/");
+    assert_eq!(browser.shown_host(), "example.org");
+    assert_eq!(address(&browser), "https://example.org/");
 }
 
 /// A page on a public site asks for pictures from this Mac, which is how
@@ -362,8 +362,8 @@ fn a_page_cannot_cancel_a_typed_address(mtm: MainThreadMarker) {
 /// arrive. Needs the network.
 fn pages_cannot_reach_local_addresses(mtm: MainThreadMarker) {
     let browser = browser(mtm);
-    browser.open_typed("example.com");
-    wait_until("example.com", || {
+    browser.open_typed("example.org");
+    wait_until("example.org", || {
         browser.screen() == Screen::Page && title(&browser) == "Example Domain"
     });
     REACHED.lock().unwrap().clear();
@@ -512,7 +512,7 @@ fn respond(path: &str) -> String {
         "router" => "http://router/",
         "local" => "https://printer.local/",
         "loopback" => "http://127.0.0.1:8378/",
-        "login" => "https://bank.example@example.com/",
+        "login" => "https://bank.example@example.org/",
         _ => "about:blank",
     };
     let page = |body: &str| {
