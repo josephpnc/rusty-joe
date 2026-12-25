@@ -14,6 +14,11 @@ harness = false
 name = "refusals"
 harness = false
 
+# Run twice: with the others, and inside the app's sandbox (scripts/in-sandbox.sh).
+[[test]]
+name = "sandbox"
+harness = false
+
 # Apple framework bindings, with only the classes the app uses switched on.
 [dependencies]
 address-policy = { path = "../address-policy" }
@@ -77,6 +82,8 @@ features = [
     "block2",
     "objc2-app-kit",
     "objc2-core-foundation",
+    "WKBackForwardList",
+    "WKBackForwardListItem",
     "WKFrameInfo",
     "WKNavigation",
     "WKNavigationAction",

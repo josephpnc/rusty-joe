@@ -21,7 +21,7 @@ use objc2_web_kit::{
 
 use crate::navigation::{self, Decision, Target};
 use crate::ui::{Chrome, Plate};
-use crate::{freshness, hardening, paint};
+use crate::{freshness, hardening, page_view, paint};
 
 /// Why the refusal screen is up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +42,11 @@ pub enum Problem {
     Unreachable,
     /// The process drawing the page died. It is never restarted unasked.
     Crashed,
+    /// The page, or something inside it, is on the system's list of sites
+    /// reported for phishing or malware. WebKit loads such a page all the
+    /// same and lays a warning of its own over it, with a way through. The
+    /// app covers both.
+    Dangerous,
 }
 
 /// What fills the page area.
@@ -96,7 +101,16 @@ impl Problem {
     /// Whether the refusal is about a site, whose name then stays on show.
     fn names_a_site(self) -> bool {
         use Problem::*;
-        matches!(self, NotEncrypted | BadCertificate | Unreachable | Crashed)
+        matches!(
+            self,
+            NotEncrypted | BadCertificate | Unreachable | Crashed | Dangerous
+        )
+    }
+
+    /// Whether Reload may ask for the site again. One reported as dangerous
+    /// gets no second visit.
+    fn can_retry(self) -> bool {
+        self.names_a_site() && self != Problem::Dangerous
     }
 
     fn copy(self, host: &str) -> Copy {
@@ -175,6 +189,16 @@ impl Problem {
                 connection: "Stopped: the page crashed",
                 status: "The page crashed.",
             },
+            Problem::Dangerous => Copy {
+                title: "Known troublemaker",
+                body: format!(
+                    "{host}, or something inside the page, is on the list of sites reported \
+                     for stealing passwords or spreading harmful software."
+                ),
+                note: "There is no “continue anyway” button. That is the feature.",
+                connection: "Refused: reported as dangerous",
+                status: "Refused. The page stays out of sight.",
+            },
         }
     }
 }
@@ -226,11 +250,20 @@ define_class!(
 
         #[unsafe(method(goBack:))]
         fn go_back(&self, _sender: Option<&AnyObject>) {
-            if matches!(self.screen(), Screen::Refused(_)) {
-                self.settle();
-            } else {
-                // SAFETY: a plain call with no arguments.
-                unsafe { self.ivars().web_view.goBack() };
+            match self.screen() {
+                // Settling would only find the dangerous page again. The way
+                // out is the page before it or, failing that, the start
+                // screen, which covers it until another page is opened.
+                Screen::Refused(Problem::Dangerous) => {
+                    if !self.step_back() {
+                        self.with(|state| state.screen = Screen::Start);
+                        self.refresh();
+                    }
+                }
+                Screen::Refused(_) => self.settle(),
+                _ => {
+                    self.step_back();
+                }
             }
         }
 
@@ -257,7 +290,7 @@ define_class!(
                     unsafe { self.ivars().web_view.reload() };
                     self.refresh();
                 }
-                (Screen::Refused(problem), Some(address)) if problem.names_a_site() => {
+                (Screen::Refused(problem), Some(address)) if problem.can_retry() => {
                     self.load(&address);
                 }
                 _ => {}
@@ -305,6 +338,11 @@ define_class!(
         /// Runs a few times a second while a page is loading or on show.
         #[unsafe(method(tick:))]
         fn tick(&self, _timer: Option<&AnyObject>) {
+            // WebKit may only find out that a page is on the list of dangerous
+            // sites once the page is already on show.
+            if self.screen() == Screen::Page && page_view::has_warning(&self.ivars().web_view) {
+                self.show_page();
+            }
             self.follow_address();
             let look = &self.ivars().chrome.look;
             if !look.loading.get() {
@@ -409,7 +447,6 @@ define_class!(
         fn did_commit(&self, _web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
             let address = self.page_address();
             self.with(|state| {
-                state.screen = Screen::Page;
                 state.shown_host = address.as_ref().map(|address| address.host().to_owned());
                 state.http_host = None;
                 state.note = None;
@@ -418,7 +455,7 @@ define_class!(
                 let text = NSString::from_str(address.as_str());
                 self.ivars().chrome.address.setStringValue(&text);
             }
-            self.refresh();
+            self.show_page();
         }
 
         #[unsafe(method(webView:didFinishNavigation:))]
@@ -633,15 +670,49 @@ impl Browser {
     /// Back to whatever is really there: the page, or the start screen.
     fn settle(&self) {
         // SAFETY: a plain getter with no arguments.
-        let has_page = unsafe { self.ivars().web_view.URL() }.is_some();
+        if unsafe { self.ivars().web_view.URL() }.is_some() {
+            self.show_page();
+        } else {
+            self.with(|state| state.screen = Screen::Start);
+            self.refresh();
+        }
+    }
+
+    /// Puts the page WebKit holds on show, or a refusal in its place if WebKit
+    /// has laid its warning over it. No page comes on show any other way, so
+    /// neither the dangerous page nor WebKit's way through to it can be seen
+    /// or clicked.
+    fn show_page(&self) {
+        let dangerous = page_view::has_warning(&self.ivars().web_view);
+        let host = self.page_address().map(|address| address.host().to_owned());
         self.with(|state| {
-            state.screen = if has_page {
-                Screen::Page
-            } else {
-                Screen::Start
+            if !dangerous {
+                state.screen = Screen::Page;
+                return;
+            }
+            state.screen = Screen::Refused(Problem::Dangerous);
+            state.note = None;
+            if let Some(host) = host {
+                state.host = host;
             }
         });
         self.refresh();
+    }
+
+    /// Goes to the page before this one and says whether there was one.
+    /// WebKit's own `goBack` will not do: while its warning is up, it loads
+    /// the page under the warning again instead.
+    fn step_back(&self) -> bool {
+        let web_view = &self.ivars().web_view;
+        // SAFETY: plain getters with no arguments, then a call that is given
+        // an item from this web view's own list.
+        unsafe {
+            let Some(item) = web_view.backForwardList().backItem() else {
+                return false;
+            };
+            web_view.goToBackForwardListItem(&item);
+        }
+        true
     }
 
     fn zoom(&self, change: impl FnOnce(f64) -> f64) {
@@ -781,7 +852,7 @@ impl Browser {
         chrome.stop.setEnabled(busy);
         chrome.reload.setEnabled(match state.screen {
             Screen::Page => true,
-            Screen::Refused(problem) => problem.names_a_site(),
+            Screen::Refused(problem) => problem.can_retry(),
             Screen::Start | Screen::Loading => false,
         });
 

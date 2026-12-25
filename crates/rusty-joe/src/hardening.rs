@@ -38,6 +38,10 @@ pub fn configuration(
         let preferences = configuration.preferences();
         preferences.setJavaScriptCanOpenWindowsAutomatically(false);
         preferences.setElementFullscreenEnabled(false);
+        // WebKit checks each page against the system's list of sites reported
+        // for phishing or malware. It does so by default; the browser relies
+        // on it (see `page_view::has_warning`), so it is said outright.
+        preferences.setFraudulentWebsiteWarningEnabled(true);
         configuration
     };
     Ok(configuration)
@@ -46,14 +50,15 @@ pub fn configuration(
 /// Reads each setting back. The error says which one is missing.
 pub fn check_configuration(configuration: &WKWebViewConfiguration) -> Result<(), &'static str> {
     // SAFETY: plain getters with no arguments.
-    let (preferences, https, persistent, opens_windows, full_screen) = unsafe {
+    let (preferences, https, persistent, opens_windows, full_screen, known_bad) = unsafe {
         let preferences = configuration.defaultWebpagePreferences();
         let https = preferences.preferredHTTPSNavigationPolicy();
         let persistent = configuration.websiteDataStore().isPersistent();
         let general = configuration.preferences();
         let opens_windows = general.javaScriptCanOpenWindowsAutomatically();
         let full_screen = general.isElementFullscreenEnabled();
-        (preferences, https, persistent, opens_windows, full_screen)
+        let known_bad = general.isFraudulentWebsiteWarningEnabled();
+        (preferences, https, persistent, opens_windows, full_screen, known_bad)
     };
     if !protection::is_on(&preferences) {
         return Err("WebKit's protection mode is off");
@@ -69,6 +74,9 @@ pub fn check_configuration(configuration: &WKWebViewConfiguration) -> Result<(),
     }
     if full_screen {
         return Err("pages could take over the whole screen");
+    }
+    if !known_bad {
+        return Err("sites reported as dangerous would not be checked for");
     }
     Ok(())
 }

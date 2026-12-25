@@ -48,6 +48,21 @@ define_class!(
     }
 );
 
+/// Whether WebKit has laid its own warning over the page: the one it shows for
+/// a site on the system's list of those reported for phishing or malware.
+///
+/// WebKit has no public way to ask, so this looks for the warning itself, a
+/// view WebKit puts straight inside the web view and names `_WKWarningView`.
+/// Should that name change, `tests/refusals.rs` fails on the test pages that
+/// are on the list for this purpose.
+pub fn has_warning(web_view: &WKWebView) -> bool {
+    web_view
+        .subviews()
+        .to_vec()
+        .iter()
+        .any(|view| view.class().name().to_string_lossy().contains("Warning"))
+}
+
 /// Removes every menu item that is not on the short list.
 pub fn keep_safe_items(menu: &NSMenu) {
     for item in menu.itemArray().to_vec() {

@@ -3,8 +3,9 @@
 //!
 //! The site is plain http on a loopback address, which the browser refuses
 //! too. Only test builds let that one address through (the `test-origin` flag
-//! of the address policy). The certificate cases use badssl.com and need the
-//! network.
+//! of the address policy). The certificate cases use badssl.com, the
+//! dangerous-site cases use Google's Safe Browsing test pages, and both need
+//! the network.
 
 mod common;
 
@@ -17,8 +18,14 @@ use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, msg_send, sel};
 use objc2_foundation::NSObjectProtocol;
 use rusty_joe::browser::{Browser, Problem, Screen};
+use rusty_joe::page_view::has_warning;
 
 const SITE: &str = "http://127.0.0.1:8377";
+
+/// Pages that are on the list of dangerous sites so that browsers can be
+/// tested against them. They are harmless.
+const LISTED_HOST: &str = "testsafebrowsing.appspot.com";
+const LISTED_PAGES: [&str; 2] = ["/s/phishing.html", "/s/malware.html"];
 
 fn main() {
     let mtm = MainThreadMarker::new().expect("tests run on the main thread");
@@ -43,6 +50,7 @@ fn main() {
     downloads_save_nothing(mtm);
     a_crashed_page_stays_down(mtm);
     bad_certificates_are_final(mtm);
+    dangerous_sites_are_refused(mtm);
     println!("refusals: all checks passed");
 }
 
@@ -301,6 +309,66 @@ fn bad_certificates_are_final(mtm: MainThreadMarker) {
         );
         assert_eq!(browser.shown_host(), host);
         assert!(title(&browser).is_empty(), "{host}");
+    }
+}
+
+/// WebKit loads a page from the list of dangerous sites all the same, and lays
+/// a warning of its own over it that offers a way through. The app covers
+/// both with its refusal, and nothing but leaving takes the refusal away.
+fn dangerous_sites_are_refused(mtm: MainThreadMarker) {
+    let refused = Screen::Refused(Problem::Dangerous);
+    let press = |browser: &Browser, button: &str| {
+        // SAFETY: each is one of the browser's actions; its sender may be nil.
+        unsafe {
+            let nobody = None::<&AnyObject>;
+            let _: () = match button {
+                "back" => msg_send![browser, goBack: nobody],
+                "forward" => msg_send![browser, goForward: nobody],
+                "reload" => msg_send![browser, reloadPage: nobody],
+                _ => msg_send![browser, stopLoading: nobody],
+            };
+        }
+    };
+
+    // Opened first, with no page to go back to.
+    for page in LISTED_PAGES {
+        let browser = browser(mtm);
+        browser.open_typed(&format!("{LISTED_HOST}{page}"));
+        wait_until(page, || browser.screen() == refused);
+        assert_eq!(browser.shown_host(), LISTED_HOST, "{page}");
+        assert!(browser.shown_status().starts_with("Refused."), "{page}");
+        for button in ["reload", "stop", "forward"] {
+            press(&browser, button);
+            pump(1.0);
+            assert_eq!(browser.screen(), refused, "{page} after {button}");
+        }
+        press(&browser, "back");
+        assert_eq!(browser.screen(), Screen::Start, "{page}");
+        // The page is still there, under WebKit's warning and the start
+        // screen. It never comes on show.
+        pump(2.0);
+        assert_eq!(browser.screen(), Screen::Start, "{page}");
+        press(&browser, "stop");
+        press(&browser, "forward");
+        pump(1.0);
+        assert_ne!(browser.screen(), Screen::Page, "{page}");
+    }
+
+    // Opened from another page: going back shows that page again, and going
+    // forward is refused like the first time.
+    let browser = fresh(mtm);
+    browser.open_typed(&format!("{LISTED_HOST}{}", LISTED_PAGES[0]));
+    wait_until("the refusal", || browser.screen() == refused);
+    for _ in 0..2 {
+        press(&browser, "back");
+        wait_until("the page before", || {
+            browser.screen() == Screen::Page && title(&browser) == "ok"
+        });
+        assert!(!has_warning(browser.web_view()));
+        assert_eq!(browser.shown_host(), "127.0.0.1");
+        press(&browser, "forward");
+        wait_until("the refusal again", || browser.screen() == refused);
+        assert_eq!(browser.shown_host(), LISTED_HOST);
     }
 }
 
