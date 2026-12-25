@@ -3,8 +3,11 @@
 //! that must come through exactly as they always did.
 //!
 //! Like the hostile test site in `refusals.rs`, the server is plain http on
-//! the one loopback address that test builds let through. The last check
-//! needs the network.
+//! the one loopback address that test builds let through. One check needs
+//! the network.
+//!
+//! The last checks open rHTML files from this Mac, as File > Open File does
+//! once the user has chosen one, and make sure that no page can do the same.
 
 mod common;
 
@@ -14,11 +17,11 @@ use std::net::TcpListener;
 use std::rc::Rc;
 
 use block2::RcBlock;
-use common::{address, browser, idle, pump, title, wait_until};
+use common::{address, browser, idle, pump, run_script, title, wait_until};
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, msg_send};
 use objc2_foundation::{NSError, NSString};
-use rusty_joe::browser::{Browser, Screen};
+use rusty_joe::browser::{Browser, Problem, Screen};
 
 const SITE: &str = "http://127.0.0.1:8377";
 
@@ -45,6 +48,9 @@ fn main() {
     a_document_that_is_too_long_stays_text(mtm);
     reload_back_and_forward_keep_the_page(mtm);
     ordinary_pages_are_left_alone(mtm);
+    a_chosen_file_becomes_a_page(mtm);
+    files_that_are_not_rhtml_are_refused(mtm);
+    pages_cannot_reach_files(mtm);
     println!("rhtml: all checks passed");
 }
 
@@ -382,6 +388,226 @@ fn ordinary_pages_are_left_alone(mtm: MainThreadMarker) {
     );
 }
 
+/// A folder for the files these checks open, made empty.
+fn folder() -> std::path::PathBuf {
+    let folder = std::env::temp_dir().join(format!("rusty-joe-rhtml-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("a folder for test files");
+    folder
+}
+
+/// Opens a file the way Open File does, and waits for its page.
+fn open(browser: &Browser, path: &std::path::Path) {
+    browser.open_file(path);
+    wait_until("the file's page", || shows(browser, "/file.mess") && idle(browser));
+}
+
+fn a_chosen_file_becomes_a_page(mtm: MainThreadMarker) {
+    let folder = folder();
+    let page = folder.join("My Page.mess");
+    std::fs::write(&page, HELLO).unwrap();
+    std::fs::write(folder.join("cat.jpg"), b"not really a cat").unwrap();
+
+    let browser = browser(mtm);
+    visit(&browser, "/ok");
+    browser.open_file(&page);
+    // Covered at once, and named after the file.
+    assert_eq!(browser.screen(), Screen::Loading);
+    assert_eq!(browser.shown_host(), "My Page.mess");
+    wait_until("the file's page", || shows(&browser, "/file.mess") && idle(&browser));
+    assert!(converted(&browser));
+    wait_until("the title", || title(&browser) == "My First Website");
+    assert_eq!(browser.shown_status(), SUCCESS);
+    assert_eq!(
+        ask(&browser, "document.querySelector('h1').textContent"),
+        "Welcome to my website"
+    );
+
+    // The page is named after its file. Its address is the app's own and
+    // says nothing of where the file is, and the address bar shows none.
+    assert_eq!(browser.shown_host(), "My Page.mess");
+    assert_eq!(browser.shown_address(), "");
+    let given = address(&browser);
+    assert!(given.starts_with("rhtml://") && given.ends_with("/file.mess"), "{given}");
+    assert!(!given.contains("rusty-joe") && !given.contains("Page"), "{given}");
+    assert_eq!(ask(&browser, "String(document.scripts.length)"), "0");
+    // Nothing beside the chosen file is served, its own folder included.
+    let picture = "var i = document.querySelector('img'); String(i.complete && i.naturalWidth)";
+    assert_eq!(ask(&browser, picture), "0");
+
+    // Reload reads the file again, as it is now.
+    std::fs::write(&page, "OH DEAR\nCALL ME \"Changed\"\nLISTEN UP \"Second draft\"\nTHAT'S ALL\n")
+        .unwrap();
+    press(&browser, "reload");
+    wait_until("the changed file", || {
+        browser.screen() == Screen::Page
+            && idle(&browser)
+            && ask(&browser, "String(document.querySelector('h1').textContent)") == "Second draft"
+    });
+    assert!(converted(&browser));
+    assert_eq!(browser.shown_host(), "My Page.mess");
+    assert_eq!(browser.shown_status(), SUCCESS);
+
+    // On to the web and back again.
+    visit(&browser, "/again");
+    assert_eq!(browser.shown_host(), "127.0.0.1");
+    assert_eq!(browser.shown_address(), format!("{SITE}/again"));
+    press(&browser, "back");
+    wait_until("the file's page again", || shows(&browser, "/file.mess") && idle(&browser));
+    pump(0.3);
+    assert!(converted(&browser));
+    assert_eq!(ask(&browser, "document.querySelector('h1').textContent"), "Second draft");
+    assert_eq!(browser.shown_host(), "My Page.mess");
+    assert_eq!(browser.shown_address(), "");
+    press(&browser, "forward");
+    wait_until("the web page again", || shows(&browser, "/again") && idle(&browser));
+    assert_eq!(browser.shown_host(), "127.0.0.1");
+
+    // A file with mistakes is still a page, with its complaints.
+    let broken = folder.join("broken.mess");
+    std::fs::write(&broken, "OH DEAR\nBLINK \"hello\"\nLISTEN UP \"Still standing\"\n").unwrap();
+    open(&browser, &broken);
+    assert_eq!(browser.shown_status(), "I don't speak whatever that was.");
+    assert_eq!(ask(&browser, "document.querySelector('h1').textContent"), "Still standing");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+fn files_that_are_not_rhtml_are_refused(mtm: MainThreadMarker) {
+    let folder = folder();
+    let refused = Screen::Refused(Problem::BadFile);
+
+    // By name: nothing but `.mess` is so much as read.
+    for name in ["page.html", "notes.txt", "picture.svg", "page"] {
+        let path = folder.join(name);
+        std::fs::write(&path, "<title>bad</title><script>document.title = 'bad'</script>").unwrap();
+        let browser = fresh(mtm);
+        browser.open_file(&path);
+        assert_eq!(browser.screen(), refused, "{name}");
+        assert!(browser.shown_status().starts_with("Refused."), "{name}");
+        pump(0.3);
+        assert_eq!(title(&browser), "ok", "{name}");
+        // Going back shows the page that was there before.
+        press(&browser, "back");
+        assert_eq!(browser.screen(), Screen::Page, "{name}");
+        assert_eq!(browser.shown_host(), "127.0.0.1", "{name}");
+    }
+
+    // By what is in it: not there, not text, or too long.
+    let missing = folder.join("missing.mess");
+    let not_text = folder.join("not-text.mess");
+    std::fs::write(&not_text, [0xFF, 0xFE, 0x00, 0x01]).unwrap();
+    let too_long = folder.join("too-long.mess");
+    std::fs::write(&too_long, format!("OH DEAR\n{}", "SHOUT \"again\"\n".repeat(20_000))).unwrap();
+    for path in [&missing, &not_text, &too_long] {
+        let browser = fresh(mtm);
+        browser.open_file(path);
+        wait_until("the refusal", || browser.screen() == refused);
+        pump(0.3);
+        assert_eq!(browser.screen(), refused, "{path:?}");
+        assert_eq!(browser.shown_host(), "No site open", "{path:?}");
+        assert_eq!(title(&browser), "ok", "{path:?}");
+    }
+
+    // An HTML page under a `.mess` name is shown as the text it is, with
+    // complaints, and runs nothing.
+    let disguised = folder.join("disguised.mess");
+    std::fs::write(&disguised, "<title>bad</title><script>document.title = 'bad'</script>").unwrap();
+    let browser = fresh(mtm);
+    open(&browser, &disguised);
+    pump(0.5);
+    assert!(converted(&browser));
+    assert_ne!(title(&browser), "bad");
+    assert_eq!(ask(&browser, "String(document.scripts.length)"), "0");
+    assert_eq!(browser.shown_status(), "Have you considered gardening?");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// The user's files are the user's to open. No page gets to one: not a page
+/// from the web, even if it knows a file's address, and not a page from
+/// another file.
+fn pages_cannot_reach_files(mtm: MainThreadMarker) {
+    let folder = folder();
+    let page = folder.join("page.mess");
+    std::fs::write(&page, "OH DEAR\nCALL ME \"secret\"\nGO AWAY \"other.mess\" AS \"next\"\nTHAT'S ALL\n")
+        .unwrap();
+    std::fs::write(folder.join("other.mess"), "OH DEAR\nCALL ME \"other\"\nTHAT'S ALL\n").unwrap();
+    let refused = Screen::Refused(Problem::OtherFile);
+
+    let browser = browser(mtm);
+    open(&browser, &page);
+    let given = address(&browser);
+    assert_eq!(title(&browser), "secret");
+
+    // The file's own link to its neighbour, clicked.
+    run_script(&browser, "document.querySelector('a').click()");
+    wait_until("the refusal", || browser.screen() == refused);
+    pump(0.3);
+    assert_eq!(title(&browser), "secret");
+    press(&browser, "back");
+    assert_eq!(browser.screen(), Screen::Page);
+    assert_eq!(browser.shown_host(), "page.mess");
+
+    // A page from the web that knows the address sends the user there: by
+    // script, by a link, and by a redirect.
+    for how in ["script", "link", "redirect"] {
+        let browser = fresh(mtm);
+        match how {
+            "script" => run_script(&browser, &format!("location.href = '{given}'")),
+            "link" => run_script(
+                &browser,
+                &format!("var a = document.createElement('a'); a.href = '{given}'; document.body.append(a); a.click()"),
+            ),
+            _ => browser.open_typed(&format!("{SITE}/redirect?{given}")),
+        }
+        wait_until(how, || browser.screen() != Screen::Page || !idle(&browser));
+        wait_until(how, || idle(&browser));
+        pump(0.5);
+        // WebKit may drop some of these before asking, so only the outcome
+        // is checked: the file is not on show, and nothing names it.
+        assert_ne!(title(&browser), "secret", "{how}");
+        assert_ne!(browser.shown_host(), "page.mess", "{how}");
+        assert!(
+            matches!(browser.screen(), Screen::Page | Screen::Refused(_)),
+            "{how}: {:?}",
+            browser.screen()
+        );
+        if browser.screen() == Screen::Page {
+            assert_eq!(title(&browser), "ok", "{how}");
+        }
+    }
+    let browser = fresh(mtm);
+    run_script(&browser, &format!("location.href = '{given}'"));
+    wait_until("the refusal", || browser.screen() == refused);
+
+    // Nor does it get the file as part of itself: a picture, a frame, or
+    // something its script fetches.
+    let browser = fresh(mtm);
+    let script = format!(
+        "var got = [];\
+         var done = function (what) {{ got.push(what); document.title = got.sort().join(' ') }};\
+         var i = new Image(); i.onload = function () {{ done('picture:loaded') }};\
+         i.onerror = function () {{ done('picture:none') }}; i.src = '{given}';\
+         fetch('{given}').then(function (r) {{ return r.text() }})\
+         .then(function (t) {{ done('fetch:' + t.length) }}, function () {{ done('fetch:none') }});\
+         var f = document.createElement('iframe'); f.src = '{given}'; document.body.append(f);\
+         setTimeout(function () {{\
+           var inside = 'hidden'; try {{ inside = f.contentDocument.body.textContent.length }} catch (e) {{}}\
+           done('frame:' + inside) }}, 1500)"
+    );
+    run_script(&browser, &script);
+    wait_until("the page's attempts", || title(&browser).starts_with("fetch:") && title(&browser).contains("frame:"));
+    assert_eq!(title(&browser), "fetch:none frame:0 picture:none");
+    assert_eq!(browser.screen(), Screen::Page);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// A browser with a page of the test server on show.
+fn fresh(mtm: MainThreadMarker) -> objc2::rc::Retained<Browser> {
+    let browser = browser(mtm);
+    visit(&browser, "/ok");
+    browser
+}
+
 fn serve() {
     let listener = TcpListener::bind("127.0.0.1:8377").expect("port 8377 is free");
     std::thread::spawn(move || {
@@ -390,6 +616,14 @@ fn serve() {
                 let mut line = String::new();
                 if BufReader::new(&stream).read_line(&mut line).is_ok() {
                     let path = line.split(' ').nth(1).unwrap_or("/");
+                    if let Some(to) = path.strip_prefix("/redirect?") {
+                        let head = format!(
+                            "HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\n\
+                             Connection: close\r\n\r\n"
+                        );
+                        let _ = (&stream).write_all(head.as_bytes());
+                        return;
+                    }
                     let (kind, body) = respond(path);
                     let head = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\
@@ -444,6 +678,7 @@ fn respond(path: &str) -> (&'static str, String) {
         ),
         "/long.mess" => (rhtml, format!("OH DEAR\n{}THAT'S ALL\n", "SHOUT \"again\"\n".repeat(20_000))),
         "/ok" => (html, "<title>ok</title>ok".to_owned()),
+        "/again" => (html, "<title>again</title>again".to_owned()),
         "/styled" => (
             html,
             "<!doctype html><title>styled</title>\

@@ -173,6 +173,12 @@ fn main_menu(mtm: MainThreadMarker, browser: &Browser) -> Retained<NSMenu> {
     add_menu(
         mtm,
         &bar,
+        "File",
+        &[item(mtm, "Open File…", sel!(openFile:), "o", browser)],
+    );
+    add_menu(
+        mtm,
+        &bar,
         "Edit",
         &[
             item(mtm, "Cut", sel!(cut:), "x", None),

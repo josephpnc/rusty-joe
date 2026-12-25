@@ -2,15 +2,16 @@
 //! each setting really took. Nothing is browsed unless [`check`] passes.
 
 use objc2::rc::Retained;
+use objc2::runtime::ProtocolObject;
 use objc2::{MainThreadMarker, MainThreadOnly, msg_send};
-use objc2_foundation::NSRect;
+use objc2_foundation::{NSRect, NSString};
 use objc2_web_kit::{
     WKWebView, WKWebViewConfiguration, WKWebpagePreferences,
     WKWebpagePreferencesUpgradeToHTTPSPolicy, WKWebsiteDataStore,
 };
 
 use crate::page_view::PageView;
-use crate::{protection, requests};
+use crate::{files, protection, requests};
 
 /// A configuration with every setting that [`check_configuration`] asks for.
 pub fn configuration(
@@ -49,6 +50,12 @@ pub fn configuration(
         configuration
             .userContentController()
             .addContentRuleList(&local_addresses);
+        // The app's own addresses for rHTML files the user chose (`files.rs`).
+        // They are answered by the app, never by the network or the disk.
+        configuration.setURLSchemeHandler_forURLScheme(
+            Some(ProtocolObject::from_ref(&*files::handler(mtm))),
+            &NSString::from_str(files::SCHEME),
+        );
         configuration
     };
     Ok(configuration)

@@ -39,6 +39,21 @@ fn main() {
         });
     }
 
+    // An rHTML file from this Mac, by way of the app's own address for it.
+    // The test's own folder stands in for a file the user chose.
+    let file = std::env::temp_dir().join(format!("rusty-joe-sandbox-{}.mess", std::process::id()));
+    std::fs::write(&file, "OH DEAR\nCALL ME \"from a file\"\nLISTEN UP \"Hello\"\nTHAT'S ALL\n")
+        .expect("a file to open");
+    browser.open_file(&file);
+    wait_until("the file's page", || {
+        browser.screen() == Screen::Page && title(&browser) == "from a file"
+    });
+    wait_until("the engine's verdict", || {
+        browser.shown_status() == "Surprisingly, that worked."
+    });
+    assert!(browser.shown_host().ends_with(".mess"));
+    let _ = std::fs::remove_file(&file);
+
     let place = if sandboxed { "inside" } else { "outside" };
     println!("sandbox: all checks passed, {place} the sandbox");
 }

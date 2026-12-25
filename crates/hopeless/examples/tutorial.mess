@@ -209,6 +209,13 @@ OH DEAR
         refused.
     ANYWAY
 
+    BY THE WAY
+        A page opened from a file on your Mac stands alone. RustyJoe was
+        handed that one file and nothing beside it, so pictures from its
+        folder do not show, and links to its neighbours are refused. On the
+        web, both work.
+    ANYWAY
+
     MOVING ON
 
     ALSO "4. Counting"
@@ -498,13 +505,13 @@ OH DEAR
 
     MOVING ON
 
-    ALSO "10. Putting a page on the web"
+    ALSO "10. Reading your page"
 
     LET ME COUNT
         FIRST "Save the page as UTF-8, in a file whose name ends in .mess."
-        ANOTHER "Put it on a public https site. RustyJoe opens nothing else."
-        ANOTHER "Have the site send it as text/x-hopeless; charset=utf-8. A site that has never heard of rHTML sends a .mess file as plain text, and that works too."
-        FINALLY "Keep it under about 260,000 characters. A longer page is shown as its source."
+        ANOTHER "To read it from your Mac, choose Open File in RustyJoe's File menu. After a change, Reload shows the page as it is now."
+        ANOTHER "To put it on the web, use a public https site, and have it send the page as text/x-hopeless; charset=utf-8. A site that has never heard of rHTML sends a .mess file as plain text, and that works too."
+        FINALLY "Keep it under about 260,000 characters. A longer page is not turned into anything."
     I LOST COUNT
 
     MOVING ON

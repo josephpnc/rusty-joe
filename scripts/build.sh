@@ -62,11 +62,12 @@ codesign --display --verbose "$app" 2>&1 | grep -q 'flags=.*runtime' ||
     fail "Hardened Runtime is off"
 
 # Written out here on purpose: adding a permission to the entitlements file
-# alone must fail the build. There are two besides the sandbox itself:
-# outgoing network, and reaching the one macOS service that knows which sites
-# have been reported as dangerous. Without the second, WebKit's check for such
-# sites fails without a word and every page loads.
-expected='<dict><key>com.apple.security.app-sandbox</key><true/><key>com.apple.security.network.client</key><true/><key>com.apple.security.temporary-exception.mach-lookup.global-name</key><array><string>com.apple.Safari.SafeBrowsing.Service</string></array></dict>'
+# alone must fail the build. There are three besides the sandbox itself:
+# reading a file the user picks in the Open panel (for File > Open File, and
+# for no other file), outgoing network, and reaching the one macOS service
+# that knows which sites have been reported as dangerous. Without the last,
+# WebKit's check for such sites fails without a word and every page loads.
+expected='<dict><key>com.apple.security.app-sandbox</key><true/><key>com.apple.security.files.user-selected.read-only</key><true/><key>com.apple.security.network.client</key><true/><key>com.apple.security.temporary-exception.mach-lookup.global-name</key><array><string>com.apple.Safari.SafeBrowsing.Service</string></array></dict>'
 actual=$(codesign --display --entitlements - --xml "$app" 2>/dev/null |
     plutil -convert xml1 -o - - | tr -d '\n\t' |
     sed -e 's/.*<plist version="1.0">//' -e 's/<\/plist>.*//')

@@ -2,6 +2,7 @@
 //! tested.
 
 pub mod browser;
+pub mod files;
 pub mod freshness;
 pub mod hardening;
 pub mod navigation;

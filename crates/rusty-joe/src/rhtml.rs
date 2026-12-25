@@ -20,8 +20,9 @@ use objc2_foundation::{NSDictionary, NSError, NSString, NSURLResponse};
 use objc2_web_kit::{WKContentWorld, WKWebView};
 
 /// The longest document that is converted, in UTF-16 units as the page
-/// counts them. A longer one stays on show as plain text.
-const MAX_LENGTH: usize = 256 * 1024;
+/// counts them. A longer one stays on show as plain text. A file on this
+/// Mac may be as many bytes long, and is refused if it is longer.
+pub const MAX_LENGTH: usize = 256 * 1024;
 
 /// Both scripts start with this. It ends them with nothing unless the
 /// document is rHTML that WebKit is showing as plain text, and leaves that

@@ -59,9 +59,11 @@ pub fn parse(source: &str) -> (Document, Vec<Complaint>) {
 }
 
 /// A link or picture address the language allows: one on the same site, or a
-/// full web address. Anything else that names its own kind (`javascript:` and
-/// `data:` above all) is refused, as is any address with a space or control
-/// character in it, which browsers quietly drop before reading the kind.
+/// full `https:` address. Anything else that names its own kind (`javascript:`
+/// and `data:` above all) is refused, as is any address with a space or
+/// control character in it, which browsers quietly drop before reading the
+/// kind. Plain `http:` is refused too: a page opened from a file is not
+/// behind WebKit's own guard against unencrypted pictures.
 fn address(text: &str) -> Option<String> {
     if text.is_empty() || text.contains(|c: char| c.is_whitespace() || c.is_control()) {
         return None;
@@ -69,8 +71,7 @@ fn address(text: &str) -> Option<String> {
     let kind_ends = text.find([':', '/', '?', '#']);
     let allowed = match kind_ends {
         Some(end) if text[end..].starts_with(':') => {
-            let kind = text[..end].to_ascii_lowercase();
-            kind == "https" || kind == "http"
+            text[..end].eq_ignore_ascii_case("https")
         }
         _ => true,
     };
@@ -491,7 +492,7 @@ mod tests {
             "../cat.jpg?size=big#whiskers",
             "//example.org/cat.jpg",
             "https://example.org/",
-            "HTTP://example.org/",
+            "HTTPS://example.org/",
             "?page=2",
             "#top",
             "a/b:c",
@@ -500,6 +501,8 @@ mod tests {
         }
         for bad in [
             "",
+            "http://example.org/",
+            "HTTP://example.org/cat.jpg",
             "javascript:alert(1)",
             "JaVaScRiPt:alert(1)",
             " javascript:alert(1)",

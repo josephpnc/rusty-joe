@@ -53,8 +53,10 @@ RustyJoe makes of that. It links to two more pages in the same folder:
 [broken.mess](examples/broken.mess), which earns every complaint the engine
 has, on purpose.
 
-To read the tutorial as a page, put the `examples` folder on a public https
-site and open `tutorial.mess` in RustyJoe. Anywhere else, it reads as its own
+To read the tutorial as a page, open `tutorial.mess` in RustyJoe with File >
+Open File. A page opened from a file stands alone, so its picture and its
+links to the other two pages only work once the `examples` folder is on a
+public https site. Anywhere but in RustyJoe, the tutorial reads as its own
 source.
 
 ## Rules
@@ -93,8 +95,8 @@ as above, or a comment. Outside a paragraph, each of these gets a line of the
 page to itself.
 
 Links and pictures take an address on the same site (`cat.jpg`, `/about`) or a
-full web address (`https://...`). Anything else, such as `javascript:` or
-`data:`, is refused.
+full web address (`https://...`). Anything else, such as `javascript:`,
+`data:` or plain `http:`, is refused.
 
 ## Styling: Completely Senseless Styling
 

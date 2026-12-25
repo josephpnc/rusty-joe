@@ -3,6 +3,7 @@
 //! here, either silently or as a screen the app draws.
 
 use std::cell::{Cell, RefCell};
+use std::path::Path;
 use std::ptr::NonNull;
 
 use address_policy::{Address, Refusal};
@@ -13,7 +14,9 @@ use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel,
 };
 use objc2_app_kit::{NSControl, NSView, NSWorkspace};
-use objc2_foundation::{NSError, NSObject, NSObjectProtocol, NSRect, NSString, NSTimer};
+use objc2_foundation::{
+    NSError, NSObject, NSObjectProtocol, NSRect, NSString, NSTimer, NSURL, NSURLRequest,
+};
 use objc2_web_kit::{
     WKFrameInfo, WKMediaCaptureType, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
     WKNavigationDelegate, WKNavigationResponse, WKNavigationResponsePolicy, WKNavigationType,
@@ -23,7 +26,7 @@ use objc2_web_kit::{
 
 use crate::navigation::{self, Decision, Target};
 use crate::ui::{Chrome, Plate};
-use crate::{freshness, hardening, page_view, paint, rhtml};
+use crate::{files, freshness, hardening, page_view, paint, rhtml};
 
 /// Why the refusal screen is up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +52,11 @@ pub enum Problem {
     /// same and lays a warning of its own over it, with a way through. The
     /// app covers both.
     Dangerous,
+    /// A file on this Mac that is not rHTML, or cannot be read as it.
+    BadFile,
+    /// A page tried to send the user to a file on this Mac. Only the user
+    /// chooses those.
+    OtherFile,
 }
 
 /// What fills the page area.
@@ -191,6 +199,24 @@ impl Problem {
                 connection: "Stopped: the page crashed",
                 status: "The page crashed.",
             },
+            Problem::BadFile => Copy {
+                title: "Joe cannot read that",
+                body: "From this Mac, RustyJoe opens rHTML files only: text saved as UTF-8, in a \
+                       file whose name ends in .mess, of no more than about 260,000 characters."
+                    .into(),
+                note: "Nothing was opened.",
+                connection: "Refused: not an rHTML file",
+                status: nothing_loaded,
+            },
+            Problem::OtherFile => Copy {
+                title: "One file at a time",
+                body: "That link leads to a file on this Mac. RustyJoe reads only a file you \
+                       choose yourself, with Open File in the File menu."
+                    .into(),
+                note: "Nothing was opened.",
+                connection: "Refused: file not chosen",
+                status: nothing_loaded,
+            },
             Problem::Dangerous => Copy {
                 title: "Known troublemaker",
                 body: format!(
@@ -214,6 +240,9 @@ struct State {
     /// cannot stand in for it: that also names a load that has only been asked
     /// for, and goes on naming it if the load is stopped before it starts.
     shown: Option<Address>,
+    /// The name of the file the page on show came from, if it came from a
+    /// file on this Mac that the user chose. Such a page has no address.
+    file: Option<String>,
     /// Set while loading an address that was asked for as `http:`.
     http_host: Option<String>,
     /// The last address a load was started for, so a refusal can be retried.
@@ -245,6 +274,10 @@ pub struct Ivars {
     /// fails. While the loading screen is up for it, the page underneath may
     /// start no load of its own.
     asked: RefCell<Option<Retained<WKNavigation>>>,
+    /// The app's own address for the file the user last chose to open, while
+    /// `asked` is the load of that file. A load for a typed address clears it,
+    /// so a site cannot send its own load on to a file.
+    asked_file: RefCell<Option<String>>,
     conversion: Cell<Conversion>,
     /// How many conversions have been started.
     conversions: Cell<u64>,
@@ -287,6 +320,7 @@ define_class!(
                         self.with(|state| {
                             state.screen = Screen::Start;
                             state.shown = None;
+                            state.file = None;
                         });
                         self.refresh();
                     }
@@ -343,6 +377,14 @@ define_class!(
             if stopped {
                 self.with(|state| state.note = Some("Stopped."));
                 self.settle();
+            }
+        }
+
+        /// Asks which rHTML file to open, and opens it.
+        #[unsafe(method(openFile:))]
+        fn open_chosen_file(&self, _sender: Option<&AnyObject>) {
+            if let Some(path) = files::choose(self.mtm()) {
+                self.open_file(&path);
             }
         }
 
@@ -428,6 +470,40 @@ define_class!(
                 return;
             }
 
+            // One of the app's own addresses for a file on this Mac. Only the
+            // user gets to one: by choosing the file, which is the load the
+            // app then asks for at exactly that address, or by going back,
+            // forward or reloading. A page that names such an address, even
+            // a true one, is refused, and so is a site that answers a typed
+            // address by sending the browser on to one.
+            if files::is_file(&url) {
+                let chosen = asked && self.ivars().asked_file.borrow().as_deref() == Some(&*url);
+                let users_own =
+                    chosen || matches!(kind, WKNavigationType::BackForward | WKNavigationType::Reload);
+                let allowed =
+                    !download && target == Target::Page && users_own && files::name(&url).is_some();
+                let policy = if allowed {
+                    // WebKit's "https or nothing" rule would turn this load
+                    // into an empty page, since the address is not https.
+                    // The rule is lifted for this load alone: it reaches the
+                    // app, not the network.
+                    // SAFETY: a plain setter, given one of the values WebKit declares.
+                    unsafe {
+                        preferences.setPreferredHTTPSNavigationPolicy(
+                            WKWebpagePreferencesUpgradeToHTTPSPolicy::KeepAsRequested,
+                        );
+                    }
+                    WKNavigationActionPolicy::Allow
+                } else {
+                    WKNavigationActionPolicy::Cancel
+                };
+                decision_handler.call((policy, NonNull::from(preferences)));
+                if !allowed && target != Target::Frame {
+                    self.refuse(Problem::OtherFile);
+                }
+                return;
+            }
+
             // A link marked "download" is not a page, whatever its address.
             let decision = if download { Decision::Ignore } else { navigation::decide(&url, target) };
 
@@ -499,15 +575,22 @@ define_class!(
         #[unsafe(method(webView:didCommitNavigation:))]
         fn did_commit(&self, _web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
             self.ivars().asked.take();
-            let address = self.page_address();
+            let (address, file) = (self.page_address(), self.page_file());
             self.with(|state| {
                 state.shown = address.clone();
+                state.file = file.clone();
                 state.http_host = None;
                 state.note = None;
             });
-            if let Some(address) = address {
-                let text = NSString::from_str(address.as_str());
-                self.ivars().chrome.address.setStringValue(&text);
+            // A page from a file has no address to show. Its name is beside
+            // the lock instead.
+            let text = match (&address, &file) {
+                (Some(address), _) => Some(address.as_str()),
+                (None, Some(_)) => Some(""),
+                (None, None) => None,
+            };
+            if let Some(text) = text {
+                self.ivars().chrome.address.setStringValue(&NSString::from_str(text));
             }
             if self.ivars().conversion.get() == Conversion::Expected {
                 // The document's text stays out of sight until it is a page.
@@ -542,6 +625,10 @@ define_class!(
             }
             self.ivars().asked.take();
             let was_http = self.with(|state| state.http_host.as_deref() == Some(&*state.host));
+            // The file behind one of the app's own addresses could not be shown.
+            if error.domain().to_string() == files::ERROR_DOMAIN {
+                return self.refuse(Problem::BadFile);
+            }
             match problem_for_failure(error.code(), was_http) {
                 Some(problem) => self.refuse(problem),
                 None if self.screen() == Screen::Loading => self.settle(),
@@ -570,6 +657,8 @@ define_class!(
             self.with(|state| {
                 if let Some(shown) = state.shown.take() {
                     state.host = shown.host().to_owned();
+                } else if let Some(file) = state.file.take() {
+                    state.host = file;
                 }
             });
             self.refuse(Problem::Crashed);
@@ -623,6 +712,7 @@ impl Browser {
             screen: Screen::Start,
             host: String::new(),
             shown: None,
+            file: None,
             http_host: None,
             last: None,
             note: None,
@@ -633,6 +723,7 @@ impl Browser {
             chrome,
             state: RefCell::new(state),
             asked: RefCell::new(None),
+            asked_file: RefCell::new(None),
             conversion: Cell::new(Conversion::No),
             conversions: Cell::new(0),
             timer: RefCell::new(None),
@@ -709,6 +800,40 @@ impl Browser {
         }
     }
 
+    /// Opens an rHTML file on this Mac that the user chose, or shows why not.
+    /// The file is read when WebKit asks for it, under an address of the
+    /// app's own (see `files.rs`), and then becomes a page like any other
+    /// rHTML document.
+    pub fn open_file(&self, path: &Path) {
+        let opened = files::admit(path).and_then(|address| {
+            let url = NSURL::URLWithString(&NSString::from_str(&address))?;
+            Some((files::name(&address)?, url, address))
+        });
+        let Some((name, url, address)) = opened else {
+            return self.refuse(Problem::BadFile);
+        };
+        self.ivars().conversion.set(Conversion::No);
+        self.with(|state| {
+            state.screen = Screen::Loading;
+            state.host = name;
+            state.http_host = None;
+            state.last = None;
+            state.note = None;
+        });
+        self.ivars().chrome.address.setStringValue(&NSString::new());
+        self.refresh();
+        // SAFETY: the request is a valid object. Its address is checked like
+        // any other before WebKit acts on it, and passes only because this
+        // very load is remembered as the one the user asked for.
+        let load = unsafe {
+            self.ivars()
+                .web_view
+                .loadRequest(&NSURLRequest::requestWithURL(&url))
+        };
+        *self.ivars().asked.borrow_mut() = load;
+        *self.ivars().asked_file.borrow_mut() = Some(address);
+    }
+
     fn with<T>(&self, change: impl FnOnce(&mut State) -> T) -> T {
         change(&mut self.ivars().state.borrow_mut())
     }
@@ -728,6 +853,7 @@ impl Browser {
     /// address or trying it again, and not a page.
     fn load(&self, address: &Address, asked: bool) {
         self.ivars().conversion.set(Conversion::No);
+        self.ivars().asked_file.take();
         self.with(|state| {
             state.screen = state.while_loading(address.host());
             state.host = address.host().to_owned();
@@ -748,11 +874,17 @@ impl Browser {
     fn started(&self) {
         // Whatever was being converted belongs to the load before this one.
         self.ivars().conversion.set(Conversion::No);
-        let address = self.page_address();
+        let (address, file) = (self.page_address(), self.page_file());
         self.with(|state| {
             state.note = None;
             let Some(address) = address else {
                 state.screen = Screen::Loading;
+                // Going back, forward or reloading to a page from a file.
+                if let Some(file) = file {
+                    state.host = file;
+                    state.http_host = None;
+                    state.last = None;
+                }
                 return;
             };
             state.screen = state.while_loading(address.host());
@@ -782,7 +914,7 @@ impl Browser {
     fn settle(&self) {
         self.ivars().asked.take();
         self.ivars().conversion.set(Conversion::No);
-        if self.with(|state| state.shown.is_some()) {
+        if self.with(|state| state.shown.is_some() || state.file.is_some()) {
             self.show_page();
         } else {
             self.with(|state| state.screen = Screen::Start);
@@ -888,6 +1020,14 @@ impl Browser {
         Address::from_page(&url.to_string()).ok()
     }
 
+    /// The name of the chosen file behind the address WebKit is showing,
+    /// loading or has been asked for, if it is one of the app's own.
+    fn page_file(&self) -> Option<String> {
+        // SAFETY: a plain getter with no arguments.
+        let url = unsafe { self.ivars().web_view.URL() }?.absoluteString()?;
+        files::name(&url.to_string())
+    }
+
     /// Brings every view in line with the state.
     fn refresh(&self) {
         let (web_view, chrome) = (&self.ivars().web_view, &self.ivars().chrome);
@@ -939,6 +1079,14 @@ impl Browser {
                         Plate::Quiet,
                     )
                 }
+                // A file the user chose. It is named, and not dressed up as a
+                // site with a checked certificate.
+                None if state.file.is_some() => (
+                    state.file.clone().unwrap_or_default(),
+                    "A file on this Mac",
+                    "Done.".to_owned(),
+                    Plate::Quiet,
+                ),
                 None => (
                     "Unknown site".to_owned(),
                     "Not checked",
