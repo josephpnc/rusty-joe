@@ -422,7 +422,7 @@ define_class!(
             self.zoom(|_| 1.0);
         }
 
-        /// Runs a few times a second while a page is loading or on show.
+        /// Runs a few times a second, unless something has been refused.
         #[unsafe(method(tick:))]
         fn tick(&self, _timer: Option<&AnyObject>) {
             // WebKit may only find out that a page is on the list of dangerous
@@ -433,15 +433,21 @@ define_class!(
             self.follow_address();
             self.follow_boxes();
             let look = &self.ivars().chrome.look;
-            if !look.loading.get() {
+            if !look.loading.get() && !look.idle.get() {
+                return;
+            }
+            // Everything rests on frame zero for those who asked macOS
+            // for less motion.
+            let still = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
+            look.steam.set(if still { 0 } else { look.steam.get() + 1 });
+            if look.idle.get() {
+                self.ivars().chrome.redraw_idle();
                 return;
             }
             // SAFETY: a plain getter with no arguments.
             look.progress.set(unsafe { self.ivars().web_view.estimatedProgress() });
-            if !NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() {
-                look.steam.set(look.steam.get() + 1);
-            }
             self.ivars().chrome.root.setNeedsDisplay(true);
+            self.ivars().chrome.joe.setNeedsDisplay(true);
             self.ivars().chrome.loading.setNeedsDisplay(true);
         }
     }
@@ -1249,11 +1255,14 @@ impl Browser {
 
         chrome.look.plate.set(plate);
         chrome.look.loading.set(busy);
+        let idle = state.screen == Screen::Start;
+        chrome.look.idle.set(idle);
         if !busy {
             chrome.look.progress.set(0.0);
         }
-        self.run_timer(busy || state.screen == Screen::Page);
+        self.run_timer(busy || idle || state.screen == Screen::Page);
         chrome.root.setNeedsDisplay(true);
+        chrome.joe.setNeedsDisplay(true);
     }
 
     /// A page can change its own address without loading anything, and WebKit
@@ -1280,8 +1289,9 @@ impl Browser {
         }
     }
 
-    /// The timer runs while a page is loading, to move the progress bar and
-    /// the steam, and while one is on show, to keep the address bar true.
+    /// The timer runs on the start screen, to move Joe's steam, while a page
+    /// is loading, to move the progress bar as well, and while one is on show,
+    /// to keep the address bar true.
     fn run_timer(&self, wanted: bool) {
         let mut timer = self.ivars().timer.borrow_mut();
         if wanted && timer.is_none() {

@@ -101,6 +101,16 @@ pub fn address_font(size: f64, weight: Weight) -> Retained<NSFont> {
 
 /// Draws one line of text centred on `centre_x`, with its top at `y`.
 pub fn text_centred(text: &str, font: &NSFont, rgb: Rgb, centre_x: f64, y: f64) {
+    draw_text(text, font, rgb, y, |width| (centre_x - width / 2.0).round());
+}
+
+/// Draws one line of text with its top-left corner at (x, y).
+pub fn text_at(text: &str, font: &NSFont, rgb: Rgb, x: f64, y: f64) {
+    draw_text(text, font, rgb, y, |_| x);
+}
+
+/// Draws one line of text, asking `left` where a line that wide starts.
+fn draw_text(text: &str, font: &NSFont, rgb: Rgb, y: f64, left: impl Fn(f64) -> f64) {
     let ink = color(rgb);
     let font: &AnyObject = font;
     let ink: &AnyObject = &ink;
@@ -111,7 +121,7 @@ pub fn text_centred(text: &str, font: &NSFont, rgb: Rgb, centre_x: f64, y: f64) 
     // SAFETY: the attributes are valid, and a view is being drawn (see above).
     unsafe {
         let width = text.sizeWithAttributes(Some(&attributes)).width;
-        let corner = NSPoint::new((centre_x - width / 2.0).round(), y);
+        let corner = NSPoint::new(left(width), y);
         text.drawAtPoint_withAttributes(corner, Some(&attributes));
     }
 }
@@ -412,10 +422,95 @@ pub fn steam(frame: i32, height: i32, x: f64, y: f64, scale: f64, rgb: Rgb) {
     }
 }
 
+/// Brings Joe to life: drawn over his picture, with the same corner and scale.
+/// Now and then he blinks, and light drifts across his coffee. `lid` is the
+/// colour of his face.
+pub fn liven(frame: i32, x: f64, y: f64, scale: f64, lid: Rgb) {
+    let dash = |column: i32, row: i32, length: i32, rgb: Rgb| {
+        let (left, top) = (f64::from(column) * scale, f64::from(row) * scale);
+        fill(
+            rect(x + left, y + top, f64::from(length) * scale, scale),
+            rgb,
+        );
+    };
+
+    // One blink, then a quick double one. The lids cover the top half of the
+    // eyes, which leaves a line.
+    if matches!(frame.rem_euclid(38), 14 | 33 | 35) {
+        dash(5, 6, 2, lid);
+        dash(11, 6, 2, lid);
+    }
+
+    // The coffee is 12 pixels wide and 2 deep. One glint crosses each row, in
+    // opposite directions, at half the pace of the steam.
+    let along = frame.div_euclid(2);
+    dash(3 + along.rem_euclid(11), 2, 2, 0x8A4B22);
+    dash(14 - (along + 4).rem_euclid(12), 3, 1, 0x6B3516);
+}
+
+/// How many pixels Joe is off the counter, `since` frames after a click.
+pub fn hop(since: i32) -> f64 {
+    match since {
+        0 | 2 => 1.0,
+        1 => 2.0,
+        _ => 0.0,
+    }
+}
+
+/// The two clouds of steam a click shakes out of Joe, `since` frames after it.
+/// They drift up and apart from the top of his picture, thinning as they go.
+pub fn puff(since: i32, x: f64, y: f64, scale: f64, rgb: Rgb) {
+    if !(0..6).contains(&since) {
+        return;
+    }
+    let size = if since < 4 { 2.0 } else { 1.0 };
+    for column in [7 - since, 9 + since] {
+        let (left, top) = (f64::from(column) * scale, f64::from(-3 - since) * scale);
+        fill(rect(x + left, y + top, size * scale, size * scale), rgb);
+    }
+}
+
+/// The lines on the sign on Joe's counter, in turn. All are plain ASCII, and
+/// what they say about the browser has to be true.
+const SIGN: [&str; 4] = [
+    "Ready to brew your rusty page...",
+    "Grinding the beans...",
+    "Cookies go stale when you quit.",
+    "Hold the sugar and the pop-ups.",
+];
+
+/// What the sign says at `frame`. Each line types itself out and stays a
+/// while, and if it ends in dots they come and go. Frame zero, which is all
+/// that people who asked for less motion see, is the first line, finished.
+pub fn sign_text(frame: i32) -> String {
+    /// How many frames a finished line stays: about six seconds.
+    const STAY: usize = 24;
+    let Some(frame) = usize::try_from(frame).unwrap_or(0).checked_sub(1) else {
+        return SIGN[0].to_owned();
+    };
+    // Two letters arrive with each frame.
+    let typing = |line: &str| line.trim_end_matches("...").len().div_ceil(2);
+    let round: usize = SIGN.iter().map(|line| typing(line) + STAY).sum();
+    let mut left = frame % round;
+    for line in SIGN {
+        let words = line.trim_end_matches("...");
+        if left < typing(line) {
+            return format!("{}_", &words[..left * 2]);
+        }
+        left -= typing(line);
+        if left < STAY {
+            let dots = if words == line { 0 } else { left / 2 % 4 };
+            return words.to_owned() + &"..."[..dots];
+        }
+        left -= STAY;
+    }
+    SIGN[0].to_owned()
+}
+
 /// The night sky behind Joe in the toolbar. With no `frame` it is a few still
-/// stars. While a page loads, each `frame` makes the stars twinkle and moves a
-/// comet across the top, from left to right.
-pub fn night_sky(area: NSRect, frame: Option<i32>) {
+/// stars. Each `frame` makes the stars twinkle and, if there is a `comet`,
+/// moves it across the top, from left to right.
+pub fn night_sky(area: NSRect, frame: Option<i32>, comet: bool) {
     const PIXEL: f64 = 2.0;
     const STARS: i32 = 16;
     let (columns, rows) = (area.size.width / PIXEL, area.size.height / PIXEL);
@@ -447,6 +542,7 @@ pub fn night_sky(area: NSRect, frame: Option<i32>) {
 
     // The comet takes twelve frames to cross, then stays away for six.
     let Some(step) = frame
+        .filter(|_| comet)
         .map(|frame| frame.rem_euclid(18))
         .filter(|&step| step < 12)
     else {
@@ -656,4 +752,22 @@ pub fn wordmark() -> (Sprite, Sprite) {
         if on(x, y) { 'o' } else { '.' }
     });
     (letters, shape)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sign_takes_turns() {
+        assert_eq!(sign_text(0), SIGN[0]);
+        assert_eq!(sign_text(1), "_");
+        assert_eq!(sign_text(2), "Re_");
+        let shown: Vec<String> = (0..1000).map(sign_text).collect();
+        for line in SIGN {
+            assert!(shown.iter().any(|text| text == line), "{line}");
+        }
+        // No line is longer than the first, which fits the sign.
+        assert!(shown.iter().all(|text| text.len() <= SIGN[0].len()));
+    }
 }

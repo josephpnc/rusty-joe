@@ -6,11 +6,12 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
 use objc2_app_kit::{
     NSButton, NSControl, NSLineBreakMode, NSResponder, NSTextAlignment, NSTextField, NSView,
 };
-use objc2_foundation::{NSObject, NSRect, NSSize, NSString};
+use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKWebView;
 
 use crate::paint::{self, Rgb, Sprite, Weight, bevel, fill, inset, rect};
@@ -38,17 +39,33 @@ pub enum Plate {
 pub struct Look {
     pub plate: Cell<Plate>,
     pub loading: Cell<bool>,
-    /// Moves the steam along while a page loads.
+    /// The start screen is showing, where Joe passes the time.
+    pub idle: Cell<bool>,
+    /// Moves the steam, and everything else that is animated, along.
     pub steam: Cell<i32>,
+    /// When `steam` stood where it did as Joe was last clicked.
+    pub poked: Cell<i32>,
     /// How much of the page has arrived, from 0 to 1.
     pub progress: Cell<f64>,
 }
 
 type Draw = Box<dyn Fn(NSRect)>;
 
+/// What a canvas does with the mouse.
+enum Mouse {
+    /// Keeps clicks from whatever is underneath, such as a covered page.
+    /// Dragging it moves the window.
+    Blocks,
+    /// Lets clicks through to the view behind it.
+    Ignores,
+    /// Does something of its own, and then redraws.
+    Click(Box<dyn Fn()>),
+}
+
 pub struct CanvasIvars {
     draw: Draw,
     layout: Draw,
+    mouse: Mouse,
 }
 
 define_class!(
@@ -76,6 +93,32 @@ define_class!(
         fn resize_subviews(&self, _old: NSSize) {
             self.arrange();
         }
+
+        #[unsafe(method(hitTest:))]
+        fn hit_test(&self, point: NSPoint) -> *mut NSView {
+            if matches!(self.ivars().mouse, Mouse::Ignores) {
+                return std::ptr::null_mut();
+            }
+            // SAFETY: NSView's own method, with the argument it was given.
+            unsafe { msg_send![super(self), hitTest: point] }
+        }
+
+        /// Otherwise a click would be taken for the start of a window drag.
+        #[unsafe(method(mouseDownCanMoveWindow))]
+        fn mouse_down_can_move_window(&self) -> bool {
+            !matches!(self.ivars().mouse, Mouse::Click(_))
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: &AnyObject) {
+            if let Mouse::Click(act) = &self.ivars().mouse {
+                act();
+                self.setNeedsDisplay(true);
+            } else {
+                // SAFETY: NSView's own method, with the argument it was given.
+                unsafe { msg_send![super(self), mouseDown: event] }
+            }
+        }
     }
 );
 
@@ -83,7 +126,15 @@ impl Canvas {
     /// A view that draws with `draw` and places its subviews with `layout`.
     /// Both are given the view's bounds.
     fn new(mtm: MainThreadMarker, draw: Draw, layout: Draw) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(CanvasIvars { draw, layout });
+        Self::with_mouse(mtm, draw, layout, Mouse::Blocks)
+    }
+
+    fn with_mouse(mtm: MainThreadMarker, draw: Draw, layout: Draw, mouse: Mouse) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(CanvasIvars {
+            draw,
+            layout,
+            mouse,
+        });
         // SAFETY: NSView's plain `init`.
         let view: Retained<Self> = unsafe { msg_send![super(this), init] };
         // The pictures are drawn in whole tiles, which may overhang the edge.
@@ -280,6 +331,10 @@ pub struct Chrome {
     pub address: Retained<NSTextField>,
     pub status: Retained<NSTextField>,
     pub start: Retained<Canvas>,
+    /// Joe in the toolbar. He and the moving parts of the start screen are
+    /// views of their own, so that moving them redraws nothing else.
+    pub joe: Retained<Canvas>,
+    start_moving: [Retained<Canvas>; 3],
     pub loading: Retained<Canvas>,
     pub refusal: Retained<Canvas>,
     pub refusal_title: Retained<NSTextField>,
@@ -295,7 +350,10 @@ impl Chrome {
         let look = Rc::new(Look {
             plate: Cell::new(Plate::Quiet),
             loading: Cell::new(false),
-            steam: Cell::new(0),
+            idle: Cell::new(false),
+            // Zero is the frame for people who asked for less motion.
+            steam: Cell::new(1),
+            poked: Cell::new(-100),
             progress: Cell::new(0.0),
         });
 
@@ -331,7 +389,8 @@ impl Chrome {
         address.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
         address.setUsesSingleLineMode(true);
 
-        let start = start_screen(mtm, &look, warnings);
+        let joe = toolbar_joe(mtm, &look);
+        let (start, start_moving) = start_screen(mtm, &look, warnings);
         let loading = loading_screen(mtm, &look);
         let refusal = RefusalScreen::new(mtm);
 
@@ -343,6 +402,7 @@ impl Chrome {
                 let (go, host, connection) = (go.clone(), host.clone(), connection.clone());
                 let (caption, address, status) = (caption.clone(), address.clone(), status.clone());
                 let (quit, web_view) = (quit.clone(), web_view.retain());
+                let joe = joe.clone();
                 let screens = [start.clone(), loading.clone(), refusal.view.clone()];
                 move |bounds: NSRect| {
                     let frames = Frames::new(bounds);
@@ -350,6 +410,7 @@ impl Chrome {
                         button.setFrame(frame);
                     }
                     go.setFrame(frames.go);
+                    joe.setFrame(frames.joe);
                     let text = rect(
                         frames.plate.origin.x + 79.0,
                         frames.plate.origin.y + 8.0,
@@ -391,6 +452,7 @@ impl Chrome {
         };
 
         root.addSubview(web_view);
+        root.addSubview(&joe);
         root.addSubview(&start);
         root.addSubview(&loading);
         root.addSubview(&refusal.view);
@@ -414,12 +476,22 @@ impl Chrome {
             address,
             status,
             start,
+            joe,
+            start_moving,
             loading,
             refusal: refusal.view,
             refusal_title: refusal.title,
             refusal_body: refusal.body,
             refusal_note: refusal.note,
             look,
+        }
+    }
+
+    /// Redraws what moves on the start screen, and nothing else.
+    pub fn redraw_idle(&self) {
+        self.joe.setNeedsDisplay(true);
+        for view in &self.start_moving {
+            view.setNeedsDisplay(true);
         }
     }
 }
@@ -436,9 +508,6 @@ fn root_painter(look: Rc<Look>) -> Draw {
         })
         .collect();
     let (lock, refused, quiet) = (paint::lock(), paint::stop(), paint::quiet());
-    let joe_colours = [0x0F0B09, 0xF1EEE8, STEEL, 0x857E76, 0x4A2412];
-    let joe_happy = paint::joe(true, joe_colours);
-    let joe_sad = paint::joe(false, joe_colours);
 
     Box::new(move |bounds: NSRect| {
         let frames = Frames::new(bounds);
@@ -490,22 +559,6 @@ fn root_painter(look: Rc<Look>) -> Draw {
         fill(frames.field, 0xFBFAF7);
         bevel(frames.field, 3.0, SHADOW_EDGE, BARE_EDGE);
 
-        // Joe, who shows how things are going.
-        fill(frames.joe, CAST_IRON);
-        let moving = look.loading.get().then(|| look.steam.get());
-        paint::night_sky(inset(frames.joe, 3.0), moving);
-        bevel(frames.joe, 3.0, SHADOW_EDGE, BARE_EDGE);
-        let (x, y) = (frames.joe.origin.x + 12.0, frames.joe.origin.y + 31.0);
-        if look.loading.get() {
-            paint::steam(look.steam.get(), 5, x, y, 4.0, 0xE6E2DB);
-        }
-        let joe = if plate == Plate::Bad {
-            &joe_sad
-        } else {
-            &joe_happy
-        };
-        joe.draw(x, y, 4.0);
-
         // The page area's sunken edge.
         fill(frames.content, 0x1A1210);
         bevel(frames.content, 3.0, SHADOW_EDGE, BARE_EDGE);
@@ -529,9 +582,111 @@ fn root_painter(look: Rc<Look>) -> Draw {
     })
 }
 
+/// Joe in the toolbar, who shows how things are going.
+fn toolbar_joe(mtm: MainThreadMarker, look: &Rc<Look>) -> Retained<Canvas> {
+    let joe_colours = [0x0F0B09, 0xF1EEE8, STEEL, 0x857E76, 0x4A2412];
+    let joe_happy = paint::joe(true, joe_colours);
+    let joe_sad = paint::joe(false, joe_colours);
+    let look = look.clone();
+    let draw = move |bounds: NSRect| {
+        fill(bounds, CAST_IRON);
+        let (loading, frame) = (look.loading.get(), look.steam.get());
+        let moving = loading || look.idle.get();
+        // Only a page on its way brings the comet and the quick stars.
+        let beat = if loading { frame } else { frame.div_euclid(3) };
+        paint::night_sky(inset(bounds, 3.0), moving.then_some(beat), loading);
+        bevel(bounds, 3.0, SHADOW_EDGE, BARE_EDGE);
+        let (x, y) = (12.0, 31.0);
+        if moving {
+            paint::steam(frame, 5, x, y, 4.0, 0xE6E2DB);
+        }
+        let joe = if look.plate.get() == Plate::Bad {
+            &joe_sad
+        } else {
+            &joe_happy
+        };
+        joe.draw(x, y, 4.0);
+        if moving {
+            // Out of step with the big Joe, so they do not blink as one.
+            paint::liven(frame + 9, x, y, 4.0, STEEL);
+        }
+    };
+    Canvas::new(mtm, Box::new(draw), Box::new(|_| {}))
+}
+
+/// Joe on the start screen, 24 by 18 pixels with 9 of steam above him. Click
+/// him and he hops, with a puff of steam.
+fn counter_joe(mtm: MainThreadMarker, look: &Rc<Look>) -> Retained<Canvas> {
+    let joe = paint::joe(true, [0x1A1210, BARE_EDGE, STEEL, 0x7E776F, 0x3E1C0C]);
+    let draw = {
+        let look = look.clone();
+        move |_| {
+            let (frame, top) = (look.steam.get(), 9.0 * 12.0);
+            let since = frame - look.poked.get();
+            paint::steam(frame, 9, 0.0, top, 12.0, 0xF1E3D3);
+            paint::puff(since, 0.0, top, 12.0, 0xFFF6EC);
+            let y = top - paint::hop(since) * 12.0;
+            joe.draw(0.0, y, 12.0);
+            paint::liven(frame, 0.0, y, 12.0, STEEL);
+        }
+    };
+    let poke = {
+        let look = look.clone();
+        // Joe stays put on frame zero, for people who asked for less motion.
+        move || {
+            if look.steam.get() != 0 {
+                look.poked.set(look.steam.get());
+            }
+        }
+    };
+    let mouse = Mouse::Click(Box::new(poke));
+    Canvas::with_mouse(mtm, Box::new(draw), Box::new(|_| {}), mouse)
+}
+
+/// The boxes of the start screen's checklist, one every 32 points down. The
+/// ticks are stamped in one after another as the window opens: the checks
+/// themselves are over by then, or there would be no window.
+fn checklist_ticks(mtm: MainThreadMarker, look: &Rc<Look>, count: i32) -> Retained<Canvas> {
+    let (tick, look) = (paint::tick(), look.clone());
+    let draw = move |_| {
+        for row in 0..count {
+            let y = 32.0 * f64::from(row);
+            // Frame zero is for people who asked for less motion.
+            let since = match look.steam.get() {
+                0 => 1,
+                frame => frame - 3 - 2 * row,
+            };
+            match since {
+                0 => tick.draw(1.0, y + 1.0, 3.0),
+                1.. => tick.draw(6.0, y + 6.0, 2.0),
+                _ => bevel(rect(6.0, y + 6.0, 20.0, 20.0), 2.0, 0x6B645D, BARE_EDGE),
+            }
+        }
+    };
+    Canvas::new(mtm, Box::new(draw), Box::new(|_| {}))
+}
+
+/// The sign on the front of Joe's counter.
+fn counter_sign(mtm: MainThreadMarker, look: &Rc<Look>) -> Retained<Canvas> {
+    let font = paint::label_font(20.0, Weight::Medium);
+    let look = look.clone();
+    let draw = move |bounds: NSRect| {
+        fill(bounds, CAST_IRON);
+        bevel(bounds, 3.0, SHADOW_EDGE, BARE_EDGE);
+        let words = paint::sign_text(look.steam.get());
+        paint::text_at(&words, &font, 0xF0A265, 16.0, 9.0);
+    };
+    Canvas::new(mtm, Box::new(draw), Box::new(|_| {}))
+}
+
 /// The screen shown before any page: the wordmark, Joe on his counter, and
-/// the list of what the browser checked before opening.
-fn start_screen(mtm: MainThreadMarker, look: &Rc<Look>, warnings: &[&str]) -> Retained<Canvas> {
+/// the list of what the browser checked before opening. Comes with the views
+/// on it that move.
+fn start_screen(
+    mtm: MainThreadMarker,
+    look: &Rc<Look>,
+    warnings: &[&str],
+) -> (Retained<Canvas>, [Retained<Canvas>; 3]) {
     const CHECKS: [&str; 4] = [
         "WebKit protection mode is on",
         "HTTPS pages only",
@@ -539,10 +694,16 @@ fn start_screen(mtm: MainThreadMarker, look: &Rc<Look>, warnings: &[&str]) -> Re
         "This session stays in memory only",
     ];
     let (letters, shape) = paint::wordmark();
-    let (dusk, counter, tick) = (paint::dusk(), paint::counter(), paint::tick());
-    let joe = paint::joe(true, [0x1A1210, BARE_EDGE, STEEL, 0x7E776F, 0x3E1C0C]);
+    let (dusk, counter) = (paint::dusk(), paint::counter());
+    let (joe, sign) = (counter_joe(mtm, look), counter_sign(mtm, look));
     let panel = rect(48.0, 219.0, 480.0, 184.0);
-    let look = look.clone();
+    let ticks = checklist_ticks(mtm, look, CHECKS.len() as i32);
+    ticks.setFrame(rect(
+        panel.origin.x + 11.0,
+        panel.origin.y + 45.0,
+        32.0,
+        32.0 * CHECKS.len() as f64,
+    ));
 
     // Warnings sit in a red-topped box under the checklist, sized to their text.
     let warning = wrapping_label(mtm, 16.0, Weight::Regular, CAST_IRON);
@@ -553,7 +714,9 @@ fn start_screen(mtm: MainThreadMarker, look: &Rc<Look>, warnings: &[&str]) -> Re
         .ceil();
     let notice = rect(48.0, 421.0, 480.0, text_height + 30.0);
     let warned = !warnings.is_empty();
-
+    // In a small window the boxes above come first, and the sign is left out.
+    let lowest = if warned { notice } else { panel };
+    let lowest = lowest.origin.y + lowest.size.height + 12.0;
     let draw = move |bounds: NSRect| {
         let (width, height) = (bounds.size.width, bounds.size.height);
         fill(bounds, 0x1A1210);
@@ -571,11 +734,9 @@ fn start_screen(mtm: MainThreadMarker, look: &Rc<Look>, warnings: &[&str]) -> Re
             x += 1560.0;
         }
         fill(rect(0.0, floor, width, 6.0), 0xE6E2DB);
-
-        let (x, y) = (width - 376.0, height - 276.0);
-        paint::steam(look.steam.get(), 9, x, y, 12.0, 0xF1E3D3);
-        joe.draw(x, y, 12.0);
-
+    };
+    // The words and boxes, which in a small window are in front of Joe.
+    let draw_front = move |_| {
         shape.draw_tinted(57.0, 45.0, 4.5, |_| 0x0C0706);
         shape.draw_tinted(52.5, 40.5, 4.5, |_| 0x5C2711);
         letters.draw(48.0, 36.0, 4.5);
@@ -591,9 +752,6 @@ fn start_screen(mtm: MainThreadMarker, look: &Rc<Look>, warnings: &[&str]) -> Re
             rect(x + 3.0, y + 3.0, panel.size.width - 6.0, 34.0),
             0x2B2420,
         );
-        for row in 0..CHECKS.len() {
-            tick.draw(x + 17.0, y + 51.0 + 32.0 * row as f64, 2.0);
-        }
 
         if warned {
             let (x, y) = (notice.origin.x, notice.origin.y);
@@ -610,7 +768,30 @@ fn start_screen(mtm: MainThreadMarker, look: &Rc<Look>, warnings: &[&str]) -> Re
         }
     };
 
-    let view = Canvas::new(mtm, Box::new(draw), Box::new(|_| {}));
+    let front = Canvas::with_mouse(
+        mtm,
+        Box::new(draw_front),
+        Box::new(|_| {}),
+        // Joe is behind it, waiting to be clicked.
+        Mouse::Ignores,
+    );
+    let layout = {
+        let (joe, sign, front) = (joe.clone(), sign.clone(), front.clone());
+        move |bounds: NSRect| {
+            let (width, height) = (bounds.size.width, bounds.size.height);
+            joe.setFrame(rect(width - 376.0, height - 384.0, 288.0, 324.0));
+            let top = height - 62.0;
+            sign.setFrame(rect(48.0, top, 380.0, 44.0));
+            sign.setHidden(top < lowest);
+            front.setFrame(bounds);
+        }
+    };
+
+    let view = Canvas::new(mtm, Box::new(draw), Box::new(layout));
+    view.addSubview(&joe);
+    view.addSubview(&sign);
+    view.addSubview(&front);
+    view.addSubview(&ticks);
     let tagline = label(
         mtm,
         "A small browser with a short memory.",
@@ -649,7 +830,7 @@ fn start_screen(mtm: MainThreadMarker, look: &Rc<Look>, warnings: &[&str]) -> Re
         ));
         view.addSubview(&warning);
     }
-    view
+    (view, [joe, sign, ticks])
 }
 
 /// The screen shown while a page is on its way. The page it will replace is
