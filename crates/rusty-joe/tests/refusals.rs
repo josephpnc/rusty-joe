@@ -10,8 +10,10 @@
 mod common;
 
 use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use common::{address, browser, idle, pump, run_script, title, wait_until};
 use objc2::rc::Retained;
@@ -26,6 +28,10 @@ const SITE: &str = "http://127.0.0.1:8377";
 /// What the test site was asked for under `/reached/`: proof that a page got
 /// through to this Mac.
 static REACHED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// While set, the test site's `/held` page keeps back everything that could
+/// be drawn.
+static HELD: AtomicBool = AtomicBool::new(false);
 
 /// Pages that are on the list of dangerous sites so that browsers can be
 /// tested against them. They are harmless.
@@ -47,6 +53,7 @@ fn main() {
     scripts_cannot_leave_for_refused_addresses(mtm);
     a_page_cannot_cancel_a_typed_address(mtm);
     the_page_stays_on_show_within_a_site(mtm);
+    a_page_stays_covered_until_it_is_drawn(mtm);
     the_address_bar_follows_the_page(mtm);
     frames_are_checked(mtm);
     pages_cannot_reach_local_addresses(mtm);
@@ -199,6 +206,50 @@ fn the_page_stays_on_show_within_a_site(mtm: MainThreadMarker) {
     browser.open_typed("example.org");
     assert_eq!(browser.screen(), Screen::Loading);
     assert_eq!(browser.shown_host(), "example.org");
+}
+
+/// A page has arrived before any of it is drawn, and until it is drawn WebKit
+/// goes on showing the picture of the page before it. The test site's `/held`
+/// page arrives and then keeps back everything there is to draw, which would
+/// leave the other site's picture under its own name for as long as it liked.
+/// So the loading screen stays up until the page that arrived has been drawn.
+/// Needs the network.
+fn a_page_stays_covered_until_it_is_drawn(mtm: MainThreadMarker) {
+    let browser = browser(mtm);
+    browser.open_typed("example.org");
+    wait_until("example.org", || {
+        browser.screen() == Screen::Page && title(&browser) == "Example Domain"
+    });
+
+    HELD.store(true, Ordering::Relaxed);
+    browser.open_typed(&format!("{SITE}/held"));
+    // WebKit's list of visited pages moves on when a page arrives.
+    wait_until("the held page to arrive", || {
+        arrived(&browser) == format!("{SITE}/held")
+    });
+    let since = Instant::now();
+    while since.elapsed() < Duration::from_secs(1) {
+        assert_eq!(browser.screen(), Screen::Loading);
+        pump(0.02);
+    }
+
+    HELD.store(false, Ordering::Relaxed);
+    wait_until("the held page to be drawn", || {
+        browser.screen() == Screen::Page
+    });
+    assert_eq!(browser.shown_host(), "127.0.0.1");
+    assert_eq!(browser.shown_address(), format!("{SITE}/held"));
+}
+
+/// The address of the page that has arrived, as opposed to one that is only
+/// on its way.
+fn arrived(browser: &Browser) -> String {
+    // SAFETY: plain getters with no arguments.
+    let url = unsafe {
+        let item = browser.web_view().backForwardList().currentItem();
+        item.and_then(|item| item.URL().absoluteString())
+    };
+    url.map(|url| url.to_string()).unwrap_or_default()
 }
 
 /// The address bar shows where the page really is, also after the page has
@@ -499,12 +550,31 @@ fn serve() {
                         if path.starts_with("/reached/") {
                             REACHED.lock().unwrap().push(path.to_owned());
                         }
+                        if path == "/held" {
+                            hold_back(&stream);
+                            return;
+                        }
                         let _ = (&stream).write_all(respond(path).as_bytes());
                     }
                 });
             }
         });
     }
+}
+
+/// Sends the start of a page, enough for it to arrive, and the part that can
+/// be drawn only once `HELD` is cleared.
+fn hold_back(mut stream: &TcpStream) {
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n\
+                <title>held</title>";
+    if stream.write_all(head.as_bytes()).is_err() {
+        return;
+    }
+    let started = Instant::now();
+    while HELD.load(Ordering::Relaxed) && started.elapsed() < Duration::from_secs(30) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let _ = stream.write_all(b"<body>held</body>");
 }
 
 fn respond(path: &str) -> String {

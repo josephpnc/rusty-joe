@@ -100,6 +100,7 @@ below except the last three rows, which have scripts of their own.
 | Pictures, scripts and anything else a page asks for cannot come from this Mac, an IP address or a local name | `tests/refusals.rs` |
 | A page cannot cancel an address you typed to keep you on it | `tests/refusals.rs` |
 | A load that is given up never lends its name to the page on show, or to the crash screen | `tests/refusals.rs` |
+| A page that has arrived stays covered until it is drawn, so the picture of the page before it never sits under its name | `tests/refusals.rs` |
 | Bad certificates are final | `tests/refusals.rs` (badssl.com) |
 | A site reported for phishing or malware is covered by the app's own refusal, with no way through | `tests/refusals.rs`, and `tests/sandbox.rs` inside the app's sandbox (Google's Safe Browsing test pages) |
 | No pop-ups, page dialogs, full screen, downloads, camera, microphone or location | `tests/refusals.rs` |
@@ -143,6 +144,10 @@ built with the flag.
 - The app needs macOS to say which load an address belongs to. macOS 26 does
   so only under an unpublished name (`_mainFrameNavigation`), which macOS 27
   publishes. If neither is there, the app refuses to start.
+- The app needs WebKit to say when a page has been drawn, because until then
+  WebKit goes on showing the page before it. WebKit says so only under an
+  unpublished name (`_doAfterNextPresentationUpdate:`). If that is not there,
+  the app refuses to start.
 - To read an rHTML document, the app runs two fixed scripts of its own in it
   (`src/rhtml.rs`). They run in no other kind of page, apart from any script of
   the page, and take the document only as text. Pages still have no way to

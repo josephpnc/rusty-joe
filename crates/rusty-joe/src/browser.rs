@@ -246,6 +246,12 @@ struct State {
     /// The name of the file the page on show came from, if it came from a
     /// file on this Mac that the user chose. Such a page has no address.
     file: Option<String>,
+    /// Whether WebKit has drawn the page that arrived last. Until it has, the
+    /// web view still holds the picture of the page before it.
+    drawn: bool,
+    /// Set while the loading screen is up for nothing but that page being
+    /// drawn. Another load ends that.
+    awaited: bool,
     /// Set while loading an address that was asked for as `http:`.
     http_host: Option<String>,
     /// The last address a load was started for, so a refusal can be retried.
@@ -294,6 +300,9 @@ pub struct Ivars {
     has_boxes: Cell<bool>,
     /// Set while the app is asking the page about its boxes.
     asking_boxes: Cell<bool>,
+    /// How many pages have arrived, so that word of an earlier one being
+    /// drawn is not taken for the latest.
+    arrivals: Cell<u64>,
     timer: RefCell<Option<Retained<NSTimer>>>,
 }
 
@@ -605,11 +614,20 @@ define_class!(
             self.ivars().asked.take();
             let (address, file) = (self.page_address(), self.page_file());
             self.ivars().has_boxes.set(self.is_known_to_have_boxes());
-            self.with(|state| {
+            let drawn = self.with(|state| {
+                // A page that stayed on show while the next one from its site
+                // loaded goes on doing so. Any other page has arrived under
+                // the loading screen, with none of it drawn yet.
+                let host = address.as_ref().map(Address::host);
+                state.drawn = state.screen == Screen::Page
+                    && host.is_some()
+                    && host == state.shown.as_ref().map(Address::host);
+                state.awaited = false;
                 state.shown = address.clone();
                 state.file = file.clone();
                 state.http_host = None;
                 state.note = None;
+                state.drawn
             });
             // A page from a file has no address to show. Its name is beside
             // the lock instead.
@@ -620,6 +638,12 @@ define_class!(
             };
             if let Some(text) = text {
                 self.ivars().chrome.address.setStringValue(&NSString::from_str(text));
+            }
+            let arrival = self.ivars().arrivals.get() + 1;
+            self.ivars().arrivals.set(arrival);
+            if !drawn {
+                let this = self.retain();
+                page_view::when_drawn(&self.ivars().web_view, move || this.drawn(arrival));
             }
             if self.ivars().conversion.get() == Conversion::Expected {
                 // The document's text stays out of sight until it is a page.
@@ -735,6 +759,9 @@ impl Browser {
         if !navigation::tells_loads_apart() {
             return Err("this macOS cannot tell a page's loads from yours");
         }
+        if !page_view::tells_when_drawn() {
+            return Err("this macOS cannot tell when a page has been drawn");
+        }
         let web_view = hardening::web_view(mtm, frame)?;
         let chrome = Chrome::new(mtm, &web_view, &freshness::current());
         let state = State {
@@ -742,6 +769,8 @@ impl Browser {
             host: String::new(),
             shown: None,
             file: None,
+            drawn: false,
+            awaited: false,
             http_host: None,
             last: None,
             note: None,
@@ -758,6 +787,7 @@ impl Browser {
             with_boxes: RefCell::new(Vec::new()),
             has_boxes: Cell::new(false),
             asking_boxes: Cell::new(false),
+            arrivals: Cell::new(0),
             timer: RefCell::new(None),
         };
         let this = Self::alloc(mtm).set_ivars(ivars);
@@ -853,6 +883,7 @@ impl Browser {
         self.ivars().conversion.set(Conversion::No);
         self.with(|state| {
             state.screen = Screen::Loading;
+            state.awaited = false;
             state.host = name;
             state.http_host = None;
             state.last = None;
@@ -894,6 +925,7 @@ impl Browser {
         self.ivars().asked_file.take();
         self.with(|state| {
             state.screen = state.while_loading(address.host());
+            state.awaited = false;
             state.host = address.host().to_owned();
             state.http_host = address.was_http().then(|| address.host().to_owned());
             state.last = Some(address.clone());
@@ -915,6 +947,7 @@ impl Browser {
         let (address, file) = (self.page_address(), self.page_file());
         self.with(|state| {
             state.note = None;
+            state.awaited = false;
             let Some(address) = address else {
                 state.screen = Screen::Loading;
                 // Going back, forward or reloading to a page from a file.
@@ -964,18 +997,29 @@ impl Browser {
     /// has laid its warning over it. No page comes on show any other way, so
     /// neither the dangerous page nor WebKit's way through to it can be seen
     /// or clicked.
+    ///
+    /// A page that has not been drawn yet stays under the loading screen:
+    /// WebKit goes on showing the picture of the page before it until then,
+    /// and that picture must not sit under this page's name. A site could
+    /// otherwise hold its page back to keep it there. [`Self::drawn`] calls
+    /// this again.
     fn show_page(&self) {
         let dangerous = page_view::has_warning(&self.ivars().web_view);
         self.with(|state| {
-            if !dangerous {
+            if !dangerous && state.drawn {
                 state.screen = Screen::Page;
                 return;
             }
-            state.screen = Screen::Refused(Problem::Dangerous);
-            state.note = None;
             // Named after the page that arrived, like the page on show.
             if let Some(shown) = &state.shown {
                 state.host = shown.host().to_owned();
+            }
+            if dangerous {
+                state.screen = Screen::Refused(Problem::Dangerous);
+                state.note = None;
+            } else {
+                state.screen = Screen::Loading;
+                state.awaited = true;
             }
         });
         self.refresh();
@@ -1076,6 +1120,21 @@ impl Browser {
                 again.ivars().asking_boxes.set(false);
             });
         });
+    }
+
+    /// WebKit has drawn the page that arrived as number `arrival`, and its
+    /// picture is in the window.
+    fn drawn(&self, arrival: u64) {
+        if self.ivars().arrivals.get() != arrival {
+            return;
+        }
+        let awaited = self.with(|state| {
+            state.drawn = true;
+            state.awaited && state.screen == Screen::Loading
+        });
+        if awaited {
+            self.show_page();
+        }
     }
 
     /// Goes to the page before this one and says whether there was one.
