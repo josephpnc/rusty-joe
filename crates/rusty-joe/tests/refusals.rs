@@ -135,9 +135,13 @@ fn redirects_are_checked(mtm: MainThreadMarker) {
 /// the app cannot refuse it. What matters is that the real site is on show.
 fn login_cannot_disguise_the_site(browser: &Browser, path: &str) {
     browser.open_typed(&format!("{SITE}{path}"));
+    // WebKit's address moves on a moment before it tells the app, so the name
+    // is waited for as well. A name that never followed would time out here.
     wait_until(path, || match browser.screen() {
         Screen::Refused(_) => true,
-        Screen::Page => !address(browser).starts_with(SITE),
+        Screen::Page => {
+            !address(browser).starts_with(SITE) && browser.shown_host() != "127.0.0.1"
+        }
         _ => false,
     });
     if browser.screen() != Screen::Refused(Problem::ContainsLogin) {
