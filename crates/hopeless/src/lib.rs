@@ -37,6 +37,9 @@ pub struct Page {
     pub html: String,
     /// Every mistake found, in the order found. The page lists them too.
     pub complaints: Vec<Complaint>,
+    /// How many YOUR TURN boxes the page has. Each shows what its text comes
+    /// to, and whoever shows the page keeps that up to date with [`preview`].
+    pub composers: usize,
 }
 
 impl Page {
@@ -55,7 +58,20 @@ impl Page {
 pub fn compile(source: &str) -> Page {
     // Some editors start a file with this invisible mark.
     let source = source.strip_prefix('\u{FEFF}').unwrap_or(source);
-    let (document, complaints) = parser::parse(source);
+    let (document, complaints) = parser::parse(source, false);
     let html = renderer::render(&document, &complaints);
-    Page { html, complaints }
+    let composers = document.composers();
+    Page {
+        html,
+        complaints,
+        composers,
+    }
+}
+
+/// Turns the text of a YOUR TURN box into what goes beside it: the page the
+/// text describes, as a piece of the page the box is on, with its complaints.
+/// The text may not hold a box of its own.
+pub fn preview(source: &str) -> String {
+    let (document, complaints) = parser::parse(source, true);
+    renderer::piece(&document, &complaints)
 }

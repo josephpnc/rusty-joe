@@ -41,6 +41,22 @@ OH DEAR
         this very page.
     ANYWAY
 
+    HERE'S THE THING BUT
+        BACKGROUND "rust"
+        INK "white"
+        GIVE ME SOME SPACE 28px
+        STAND IN THE MIDDLE
+    ENOUGH
+        SHOUT "Rather try than read?" BUT
+            LOUDER 20px
+        ENOUGH
+        GO AWAY "composer.mess" AS "Open the rHTML composer" BUT
+            LOUDER 34px
+            INK "white"
+        ENOUGH
+        WHISPER "Write rHTML on the left. Watch the page appear on the right."
+    NEVERMIND
+
     MOVING ON
 
     ALSO "1. The smallest page"
@@ -516,14 +532,60 @@ OH DEAR
 
     MOVING ON
 
-    ALSO "11. Not yet"
+    ALSO "11. Your turn"
+
+    BY THE WAY
+        YOUR TURN puts a box on the page for the reader to write rHTML in,
+        with what it comes to drawn beside it as they type. The lines up to
+        HANDS OFF are what the box starts out holding. They are quoted, not
+        obeyed.
+    ANYWAY
+    HERE'S THE THING BUT
+        BACKGROUND "#211c19"
+        INK "#f7f5f1"
+        DRESS CODE "Menlo"
+        GIVE ME SOME SPACE 12px
+    ENOUGH
+        WHISPER "You write"
+        LET ME COUNT
+            FIRST “YOUR TURN”
+            ANOTHER “OH DEAR”
+            ANOTHER “SHOUT "Change me."”
+            ANOTHER “THAT'S ALL”
+            FINALLY “HANDS OFF”
+        I LOST COUNT
+    NEVERMIND
+
+    BY THE WAY
+        The composer is one of these, with a page around it.
+    ANYWAY
+
+    GO AWAY "composer.mess" AS "Try it in the rHTML composer" BUT
+        LOUDER 22px
+    ENOUGH
+
+    MOVING ON
+
+    ALSO "12. Not yet"
 
     BY THE WAY
         rHTML has no scripts and no forms. A page that asks for them gets
         the second complaint on the list.
     ANYWAY
 
-    GO AWAY "hello.mess" AS "Next: a whole page to copy from"
+    HERE'S THE THING BUT
+        BACKGROUND "rust"
+        INK "white"
+        GIVE ME SOME SPACE 20px
+        STAND IN THE MIDDLE
+    ENOUGH
+        GO AWAY "composer.mess" AS "Now write your own: open the rHTML composer" BUT
+            LOUDER 24px
+            INK "white"
+        ENOUGH
+    NEVERMIND
+
+    GO AWAY "hello.mess" AS "Or see a whole page to copy from"
 
     WHISPER "rHTML version 1.0-ish. Engine: Hopeless."
 THAT'S ALL

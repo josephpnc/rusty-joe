@@ -18,7 +18,7 @@ use objc2_foundation::{
     NSError, NSObject, NSObjectProtocol, NSRect, NSString, NSTimer, NSURL, NSURLRequest,
 };
 use objc2_web_kit::{
-    WKFrameInfo, WKMediaCaptureType, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
+    WKBackForwardListItem, WKFrameInfo, WKMediaCaptureType, WKNavigation, WKNavigationAction, WKNavigationActionPolicy,
     WKNavigationDelegate, WKNavigationResponse, WKNavigationResponsePolicy, WKNavigationType,
     WKPermissionDecision, WKSecurityOrigin, WKUIDelegate, WKWebView, WKWebpagePreferences,
     WKWebpagePreferencesUpgradeToHTTPSPolicy,
@@ -284,6 +284,16 @@ pub struct Ivars {
     conversion: Cell<Conversion>,
     /// How many conversions have been started.
     conversions: Cell<u64>,
+    /// The places in the back and forward list that hold an rHTML page with
+    /// boxes to write in (YOUR TURN), most recent last. WebKit can bring
+    /// such a page back as it was left, without loading it again, and this
+    /// is how the app knows it then.
+    with_boxes: RefCell<Vec<Retained<WKBackForwardListItem>>>,
+    /// Whether the page on show is such a page, so the app keeps the result
+    /// beside each box up to date (see `rhtml.rs`).
+    has_boxes: Cell<bool>,
+    /// Set while the app is asking the page about its boxes.
+    asking_boxes: Cell<bool>,
     timer: RefCell<Option<Retained<NSTimer>>>,
 }
 
@@ -421,6 +431,7 @@ define_class!(
                 self.show_page();
             }
             self.follow_address();
+            self.follow_boxes();
             let look = &self.ivars().chrome.look;
             if !look.loading.get() {
                 return;
@@ -587,6 +598,7 @@ define_class!(
         fn did_commit(&self, _web_view: &WKWebView, _navigation: Option<&WKNavigation>) {
             self.ivars().asked.take();
             let (address, file) = (self.page_address(), self.page_file());
+            self.ivars().has_boxes.set(self.is_known_to_have_boxes());
             self.with(|state| {
                 state.shown = address.clone();
                 state.file = file.clone();
@@ -737,6 +749,9 @@ impl Browser {
             asked_file: RefCell::new(None),
             conversion: Cell::new(Conversion::No),
             conversions: Cell::new(0),
+            with_boxes: RefCell::new(Vec::new()),
+            has_boxes: Cell::new(false),
+            asking_boxes: Cell::new(false),
             timer: RefCell::new(None),
         };
         let this = Self::alloc(mtm).set_ivars(ivars);
@@ -979,9 +994,12 @@ impl Browser {
                 return this.converted(None);
             };
             let page = hopeless::compile(&source);
-            let (verdict, again) = (page.verdict(), this.clone());
+            let (verdict, boxes, again) = (page.verdict(), page.composers > 0, this.clone());
             rhtml::write(&this.ivars().web_view, mtm, &source, &page.html, move |written| {
                 if again.is_converting(attempt) {
+                    if written && boxes {
+                        again.remember_boxes();
+                    }
                     again.converted(written.then_some(verdict));
                 }
             });
@@ -1002,6 +1020,56 @@ impl Browser {
         self.ivars().conversion.set(Conversion::No);
         self.with(|state| state.note = verdict);
         self.show_page();
+    }
+
+    /// The place in the back and forward list that the page on show holds.
+    fn place(&self) -> Option<Retained<WKBackForwardListItem>> {
+        // SAFETY: plain getters with no arguments.
+        unsafe { self.ivars().web_view.backForwardList().currentItem() }
+    }
+
+    /// Notes that the rHTML page just converted has boxes to write in.
+    fn remember_boxes(&self) {
+        self.ivars().has_boxes.set(true);
+        let Some(place) = self.place() else { return };
+        let mut known = self.ivars().with_boxes.borrow_mut();
+        known.retain(|other| !std::ptr::eq(&**other, &*place));
+        known.push(place);
+        // More than anyone goes back through. The oldest are forgotten.
+        if known.len() > 32 {
+            known.remove(0);
+        }
+    }
+
+    /// Whether the page that has just arrived is one noted as having boxes.
+    fn is_known_to_have_boxes(&self) -> bool {
+        let Some(place) = self.place() else {
+            return false;
+        };
+        let known = self.ivars().with_boxes.borrow();
+        known.iter().any(|other| std::ptr::eq(&**other, &*place))
+    }
+
+    /// Keeps the result beside each YOUR TURN box of the page on show in
+    /// step with the text in the box. Called a few times a second; asks only
+    /// a page known to have boxes, and only one question at a time. The text
+    /// is treated like any rHTML document: as hostile, and never run.
+    fn follow_boxes(&self) {
+        let ivars = self.ivars();
+        if self.screen() != Screen::Page || !ivars.has_boxes.get() || ivars.asking_boxes.get() {
+            return;
+        }
+        ivars.asking_boxes.set(true);
+        let (mtm, this) = (self.mtm(), self.retain());
+        rhtml::read_box(&ivars.web_view, mtm, move |changed| {
+            let Some((which, source)) = changed else {
+                return this.ivars().asking_boxes.set(false);
+            };
+            let (html, again) = (hopeless::preview(&source), this.clone());
+            rhtml::write_box(&this.ivars().web_view, mtm, which, &source, &html, move |_| {
+                again.ivars().asking_boxes.set(false);
+            });
+        });
     }
 
     /// Goes to the page before this one and says whether there was one.

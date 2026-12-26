@@ -16,6 +16,12 @@ pub const MAX_DEPTH: usize = 16;
 pub const MAX_COMPLAINTS: usize = 100;
 
 struct Parser<'a> {
+    /// Every line as it was written, for what YOUR TURN quotes word for word.
+    written: Vec<&'a str>,
+    /// Whether this document is itself the text of a YOUR TURN box. Such a
+    /// document gets no boxes of its own, or a box could hold a box that
+    /// holds a box, as deep as a hostile document cared to go.
+    in_a_box: bool,
     /// The lines that are not blank, without the space around them, each with
     /// its number in the document.
     lines: Vec<(usize, &'a str)>,
@@ -39,14 +45,19 @@ enum Closes {
     Nothing,
 }
 
-pub fn parse(source: &str) -> (Document, Vec<Complaint>) {
-    let lines = source
-        .lines()
+/// Reads a document. `in_a_box` says that it is the text of a YOUR TURN box
+/// and not a page of its own.
+pub fn parse(source: &str, in_a_box: bool) -> (Document, Vec<Complaint>) {
+    let written: Vec<&str> = source.lines().collect();
+    let lines = written
+        .iter()
         .enumerate()
         .map(|(index, line)| (index + 1, line.trim()))
         .filter(|(_, line)| !line.is_empty())
         .collect();
     let mut parser = Parser {
+        written,
+        in_a_box,
         lines,
         at: 0,
         open: Vec::new(),
@@ -304,6 +315,14 @@ impl<'a> Parser<'a> {
                 self.opened_up = 0;
                 Some(Node::Container { children, style })
             }
+            (YourTurn, []) => {
+                let starter = self.starter(number);
+                if self.in_a_box {
+                    self.complain(number, Insult::TooDeep);
+                    return None;
+                }
+                Some(Node::Composer { starter, style })
+            }
             (MakeItPretty, []) => {
                 let page = self.style_block(number, StopIt);
                 self.document.style.add(&page);
@@ -392,6 +411,43 @@ impl<'a> Parser<'a> {
         }
         self.open.pop();
         content
+    }
+
+    /// The lines after YOUR TURN, up to HANDS OFF, as they were written: they
+    /// are rHTML for the reader to change, not for this page to obey. Only
+    /// the space they all share at the start of the line is taken off.
+    fn starter(&mut self, opened_at: usize) -> String {
+        let first = self.peek().map(|(number, _)| number);
+        let closer = self.lines[self.at..].iter().position(|(_, line)| {
+            lexer::instruction(line) == Some((Instruction::HandsOff, ""))
+        });
+        let end = match closer {
+            Some(offset) => {
+                let (number, _) = self.lines[self.at + offset];
+                self.at += offset + 1;
+                number - 1
+            }
+            None => {
+                self.complain(opened_at, Insult::Unfinished);
+                self.at = self.lines.len();
+                self.written.len()
+            }
+        };
+        let Some(first) = first.filter(|first| *first <= end) else {
+            return String::new();
+        };
+        let lines = &self.written[first - 1..end];
+        let shared = lines
+            .iter()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| line.chars().take_while(|c| c.is_whitespace()).count())
+            .min()
+            .unwrap_or(0);
+        let lines: Vec<String> = lines
+            .iter()
+            .map(|line| line.chars().skip(shared).collect::<String>())
+            .collect();
+        lines.join("\n").trim_end().to_owned()
     }
 
     /// The lines after LET ME COUNT, up to I LOST COUNT.

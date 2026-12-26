@@ -1,6 +1,6 @@
 //! Whole documents in, pages out.
 
-use hopeless::{Insult, MAX_COMPLAINTS, MAX_DEPTH, SUCCESS, compile};
+use hopeless::{Insult, MAX_COMPLAINTS, MAX_DEPTH, SUCCESS, compile, preview};
 
 /// The lines a document's complaints are about, with what was said.
 fn complaints(source: &str) -> Vec<(usize, Insult)> {
@@ -42,6 +42,118 @@ fn the_tutorial_is_clean() {
         "<h1 style=\"font-size:48px;color:red;text-align:center;\">Hello World</h1>"
     ));
     assert_eq!(page.html.matches("<strong>She said &quot;no&quot;.</strong>").count(), 2);
+}
+
+/// The composer is an rHTML page with one box to write in, and the tutorial
+/// sends its readers there from the top.
+#[test]
+fn the_composer_is_clean_and_the_tutorial_leads_to_it() {
+    let composer = compile(include_str!("../examples/composer.mess"));
+    assert_eq!(composer.complaints, []);
+    assert_eq!(composer.composers, 1);
+    assert!(composer.html.contains("<title>rHTML: the composer</title>"));
+    // The box holds a page of its own, and beside it that page as drawn.
+    assert!(composer.html.contains("LISTEN UP &quot;Welcome to my website&quot; BUT\n"));
+    assert!(composer.html.contains(
+        "<h1 style=\"color:#b7501b;text-align:center;\">Welcome to my website</h1>"
+    ));
+    assert_eq!(composer.html.matches("damage-control\">").count(), 0);
+
+    let tutorial = compile(include_str!("../examples/tutorial.mess"));
+    let link = "<a href=\"composer.mess\" rel=\"noreferrer\" style=\"font-size:34px;color:white;\">\
+                Open the rHTML composer</a>";
+    let (link_at, first_lesson) = (
+        tutorial.html.find(link).expect("the link to the composer"),
+        tutorial.html.find("1. The smallest page").unwrap(),
+    );
+    assert!(link_at < first_lesson, "the composer is offered before the first lesson");
+    assert_eq!(tutorial.html.matches("href=\"composer.mess\"").count(), 3);
+    assert_eq!(tutorial.composers, 0);
+}
+
+#[test]
+fn your_turn_is_a_box_to_write_in_with_its_result_beside_it() {
+    let source = "OH DEAR\nYOUR TURN BUT\n    GIVE ME SOME SPACE 4px\nENOUGH\n\
+                  \x20   OH DEAR\n\n        LISTEN UP \"Hi\" BUT\n            ANGRIER \"red\"\n        ENOUGH\n\
+                  \x20       <script>alert(1)</script></textarea>\n    THAT'S ALL\n\nHANDS OFF\n\
+                  SHOUT \"after\"\nTHAT'S ALL";
+    let page = compile(source);
+    assert_eq!(complaints(source), []);
+    assert_eq!(page.composers, 1);
+    // The text is kept as written, less the space its lines share, and is
+    // only ever text. Its result is drawn from it, with its own complaints.
+    assert_eq!(
+        body(source),
+        "<div class=\"composer\" style=\"padding:4px;\">\
+         <textarea class=\"composer-source\" spellcheck=\"false\" aria-label=\"Write rHTML here\">\
+         OH DEAR\n\n    LISTEN UP &quot;Hi&quot; BUT\n        ANGRIER &quot;red&quot;\n    ENOUGH\n\
+         \x20   &lt;script&gt;alert(1)&lt;/script&gt;&lt;/textarea&gt;\nTHAT&#39;S ALL</textarea>\
+         <div class=\"composer-result\" aria-label=\"What RustyJoe makes of it\">\
+         <div class=\"composer-page\">\n\
+         <h1 style=\"color:red;\">Hi</h1>\n\
+         <aside class=\"damage-control\"><strong>Damage Control</strong><ul>\
+         <li>Line 6: I don&#39;t speak whatever that was.</li></ul></aside>\n\
+         </div></div></div>\n\
+         <p><strong>after</strong></p>\n"
+    );
+}
+
+#[test]
+fn a_box_is_closed_by_hands_off_and_by_nothing_else() {
+    // Everything up to HANDS OFF is the box's text, the end of a page too.
+    let source =
+        "OH DEAR\nYOUR TURN\nTHAT'S ALL\nNEVERMIND\nYOUR TURN\nHANDS OFF\nSHOUT \"x\"\nTHAT'S ALL";
+    assert_eq!(complaints(source), []);
+    assert!(compile(source).html.contains(">THAT&#39;S ALL\nNEVERMIND\nYOUR TURN</textarea>"));
+
+    // Never closed, it takes the rest of the document and says so.
+    let source = "OH DEAR\nYOUR TURN\nSHOUT \"x\"\nTHAT'S ALL";
+    assert_eq!(complaints(source), [(2, Insult::Unfinished), (1, Insult::Unfinished)]);
+
+    // An empty box is a box, with nothing in it and a result that says so.
+    let source = "OH DEAR\nYOUR TURN\nHANDS OFF\nTHAT'S ALL";
+    assert_eq!(complaints(source), []);
+    let html = compile(source).html;
+    assert!(html.contains("aria-label=\"Write rHTML here\"></textarea>"));
+    assert!(html.contains("<li>Line 1: A bold artistic decision.</li>"));
+
+    // Out of place, either word is a mistake like any other.
+    let source = "OH DEAR\nHANDS OFF\nYOUR TURN \"x\"\nSHOUT \"y\"\nTHAT'S ALL";
+    assert_eq!(complaints(source), [(2, Insult::Syntax), (3, Insult::Syntax)]);
+}
+
+#[test]
+fn a_box_cannot_hold_a_box() {
+    // What is written in a box is drawn without boxes of its own.
+    let piece =
+        preview("OH DEAR\nYOUR TURN\nSHOUT \"inner\"\nHANDS OFF\nSHOUT \"outer\"\nTHAT'S ALL");
+    assert_eq!(piece.matches("textarea").count(), 0);
+    assert!(piece.contains("<strong>outer</strong>") && !piece.contains("inner"));
+    assert!(piece.contains("<li>Line 2: How deep does this rabbit hole go?</li>"));
+
+    // Thousands of boxes opened one inside the other come to one box, with
+    // the rest as its text, and no trouble.
+    let source = format!("OH DEAR\n{}", "YOUR TURN\n".repeat(20_000));
+    let page = compile(&source);
+    assert_eq!(page.composers, 1);
+    assert_eq!(page.html.matches("<textarea").count(), 1);
+    assert!(page.html.len() < 3 * source.len() + 4_000);
+}
+
+#[test]
+fn the_result_of_a_box_is_a_piece_of_a_page() {
+    let piece = preview(
+        "OH DEAR\nCALL ME \"dropped\"\nMAKE IT PRETTY\nBACKGROUND \"ivory\"\nSTAND IN THE MIDDLE\nSTOP IT\n\
+         LISTEN UP \"<b>Hi</b>\"\nTHAT'S ALL",
+    );
+    assert_eq!(
+        piece,
+        "<div class=\"composer-page\" style=\"background-color:ivory;text-align:center;\">\n\
+         <h1>&lt;b&gt;Hi&lt;/b&gt;</h1>\n</div>"
+    );
+    // Whatever is typed, there is a result, and it says what is wrong.
+    assert!(preview("").contains("<li>Line 1: A bold artistic decision.</li>"));
+    assert!(preview("hello").contains("<li>Line 1: Have you considered gardening?</li>"));
 }
 
 /// The tutorial's page of mistakes makes every complaint a page can earn.
@@ -358,9 +470,9 @@ fn complaints_run_out_before_patience_does() {
 }
 
 /// The only tags the engine writes. A document cannot add to them.
-const TAGS: [&str; 21] = [
+const TAGS: [&str; 22] = [
     "head", "title", "style", "body", "h1", "h2", "p", "div", "ol", "ul", "li", "hr", "br",
-    "strong", "small", "button", "a", "span", "img", "em", "aside",
+    "strong", "small", "button", "a", "span", "img", "em", "aside", "textarea",
 ];
 
 /// Fails unless every tag in the page is one of the engine's own.
@@ -405,6 +517,11 @@ fn hostile_documents_get_nowhere() {
         "ANOTHER",
         "FINALLY",
         "I LOST COUNT",
+        "YOUR TURN",
+        "YOUR TURN",
+        "HANDS OFF",
+        "HANDS OFF",
+        "</textarea>",
         "MAKE IT PRETTY",
         "STOP IT",
         "ENOUGH",
@@ -469,7 +586,12 @@ fn hostile_documents_get_nowhere() {
         let source: String = (0..length).map(|_| pieces[next(pieces.len())]).collect();
         let page = compile(&source);
         assert_only_house_tags(&page.html, &source);
-        assert!(page.html.len() < 2_000 + 60 * source.len(), "{source:?}");
-        assert!(page.html.matches("<div").count() <= MAX_DEPTH + source.matches("HERE").count());
+        assert!(page.html.len() < 4_000 + 80 * source.len(), "{source:?}");
+        // Containers come from the document's own, one for one. The rest of
+        // the page's boxes are the engine's, three to a YOUR TURN.
+        let containers = page.html.matches("<div>").count() + page.html.matches("<div style").count();
+        assert!(containers <= source.matches("THE THING").count(), "{source:?}");
+        assert!(page.html.matches("<textarea").count() <= source.matches("YOUR TURN").count());
+        assert_eq!(page.html.matches("<textarea").count(), page.composers, "{source:?}");
     }
 }

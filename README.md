@@ -42,8 +42,11 @@ understands. See [rHTML](#rhtml) below.
 rHTML is written as an argument with the computer instead of in tags. The
 language is described in [crates/hopeless/README.md](crates/hopeless/README.md).
 Its tutorial, [tutorial.mess](crates/hopeless/examples/tutorial.mess), is
-written in rHTML itself, and [hello.mess](crates/hopeless/examples/hello.mess)
-is a short page to copy from.
+written in rHTML itself, and so is the composer it links to,
+[composer.mess](crates/hopeless/examples/composer.mess): write rHTML in the
+left panel and the page appears in the right one as you type.
+[hello.mess](crates/hopeless/examples/hello.mess) is a short page to copy
+from.
 
 ```text
 OH DEAR
@@ -103,7 +106,8 @@ below except the last three rows, which have scripts of their own.
 | A crashed page is never restarted unasked | `tests/refusals.rs` |
 | Right-click menu cut down; dropped files and links ignored | `tests/web_view.rs` |
 | Sandboxed, with three permissions: reading a file the user picks in the Open panel, outgoing network, and asking the macOS service that knows which sites are reported as dangerous | `scripts/build.sh` |
-| Only an rHTML document is ever rewritten by the app; every other page is left to WebKit | `tests/rhtml.rs` |
+| Only an rHTML document is ever rewritten by the app; every other page is left to WebKit, also one dressed up as a composer | `tests/rhtml.rs` |
+| What is written in a composer's box is drawn like any rHTML document: it runs nothing, its style stays in its own result, and its links lead nowhere | `hopeless/tests/compile.rs`, `tests/rhtml.rs` |
 | A file on this Mac opens only when the user chooses it, only if it is named `.mess`, and only as rHTML text; a picture is shown only inside a page it was chosen with, never as a page | `src/files.rs`, `tests/rhtml.rs`, and `tests/sandbox.rs` inside the app's sandbox |
 | Only pages chosen together can link to each other or use each other's pictures. No other page, from the web or from another choice, can open a chosen file, be sent on to one, or get one as a picture, a frame or a fetch, even if it knows the file's address | `tests/rhtml.rs` |
 | Nothing in an rHTML document reaches its page as a script, a frame, a form, a tag or CSS of its own choosing; links and pictures cannot be `javascript:` or `data:` | `hopeless/tests/compile.rs`, `tests/rhtml.rs` |
@@ -143,6 +147,11 @@ built with the flag.
   (`src/rhtml.rs`). They run in no other kind of page, apart from any script of
   the page, and take the document only as text. Pages still have no way to
   call into the app.
+- An rHTML page with a box to write in (`YOUR TURN`, as in the composer) has
+  no script to redraw the box's result. The app does it with two more fixed
+  scripts: a few times a second it asks the page what the box holds, and
+  puts the result beside it. The page still does not call the app. What is
+  written in a box is treated like any rHTML document, and is not kept.
 - rHTML has no scripts and no forms, and a `PRESS ME` button does nothing. A
   document inside a frame is not converted.
 - The files the user chooses together are given addresses of the app's own

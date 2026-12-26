@@ -48,16 +48,34 @@ THAT'S ALL
 
 [examples/tutorial.mess](examples/tutorial.mess) teaches the language and is
 written in it: each lesson shows what to write and, right under it, what
-RustyJoe makes of that. It links to two more pages in the same folder:
-[hello.mess](examples/hello.mess), a short page to copy from, and
+RustyJoe makes of that. It links to three more pages in the same folder:
+[composer.mess](examples/composer.mess), where you write rHTML and watch the
+page appear; [hello.mess](examples/hello.mess), a short page to copy from; and
 [broken.mess](examples/broken.mess), which earns every complaint the engine
 has, on purpose.
 
-To read the tutorial as a page, choose all four files of the `examples` folder
+To read the tutorial as a page, choose all five files of the `examples` folder
 together in RustyJoe's File > Open File, and say that `tutorial.mess` is the
 page to open first. Chosen together, the tutorial shows its picture and its
-links lead to the other two pages. On a public https site the folder works the
+links lead to the other pages. On a public https site the folder works the
 same way. Anywhere but in RustyJoe, the tutorial reads as its own source.
+
+## The composer
+
+[examples/composer.mess](examples/composer.mess) is a page for practising,
+also written in rHTML. It has two panels: on the left a box to write rHTML in,
+on the right the page that rHTML makes, drawn again as you type, with its
+complaints. The tutorial links to it at the top. Nothing written there is
+kept or sent anywhere.
+
+The composer is one instruction, `YOUR TURN`, with a page around it. The page
+has no script. RustyJoe asks it a few times a second what the box holds, has
+this engine turn that into a page with `preview`, and puts the result
+beside the box.
+
+```rust
+hopeless::preview(&text); // what goes beside a box holding `text`
+```
 
 ## Rules
 
@@ -86,6 +104,7 @@ same way. Anywhere but in RustyJoe, the tutorial reads as its own source.
 | `MOVING ON` | `<hr>` | |
 | `PRESS ME "..."` | `<button>` | It does nothing: there are no scripts |
 | `LET ME COUNT` ... `I LOST COUNT` | `<ol>` | Items are `FIRST`, `ANOTHER` and `FINALLY`, each with `"..."` |
+| `YOUR TURN` ... `HANDS OFF` | `<textarea>` and its result | A box to write rHTML in, with what it comes to beside it. The lines in between are what the box starts out holding: they are quoted, not obeyed. What is written in a box cannot hold a box |
 | `NOBODY CARES ...` | Comment | The rest of the line is ignored |
 
 Inside `BY THE WAY`, every line is text, and the lines are joined into one
@@ -168,6 +187,8 @@ A document comes from whatever site the user opened, so the engine treats it
 as hostile. The crate is safe Rust with no dependencies. Every word from the
 document is escaped on its way into the page; colours, sizes and fonts are
 checked against what they may be and never copied as written; and the engine
-writes no script, frame or form. An rHTML page can do less than an HTML page
-from the same site, never more. `tests/compile.rs` and the fuzzer
+writes no script, frame or form. The one thing a reader can type into is the
+box of `YOUR TURN`, and the page has no way to send what is typed there
+anywhere. An rHTML page can do less than an HTML page from the same site,
+never more. `tests/compile.rs` and the fuzzer
 (`scripts/fuzz.sh`) hold it to that.

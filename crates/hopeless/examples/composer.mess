@@ -1,0 +1,73 @@
+NOBODY CARES This is the rHTML composer, and it is written in rHTML.
+NOBODY CARES YOUR TURN is the box you write in. RustyJoe draws its result beside it.
+OH DEAR
+    CALL ME "rHTML: the composer"
+
+    MAKE IT PRETTY
+        BACKGROUND "#f7f5f1"
+        INK "#211c19"
+        DRESS CODE "Helvetica"
+        GIVE ME SOME SPACE 24px
+    STOP IT
+
+    LISTEN UP "The rHTML composer" BUT
+        LOUDER 36px
+        ANGRIER "rust"
+    ENOUGH
+
+    BY THE WAY
+        Write rHTML in the dark box on the left. The page it makes appears on
+        the right as you type, complaints and all. Nothing you write is kept
+        or sent anywhere, and Reload starts over.
+    ANYWAY
+
+    YOUR TURN
+        OH DEAR
+            CALL ME "My First Website"
+
+            MAKE IT PRETTY
+                BACKGROUND "ivory"
+                DRESS CODE "Arial"
+                GIVE ME SOME SPACE 20px
+            STOP IT
+
+            LISTEN UP "Welcome to my website" BUT
+                ANGRIER "rust"
+                STAND IN THE MIDDLE
+            ENOUGH
+
+            BY THE WAY
+                This page is yours. Change a word and watch the other side.
+                I have absolutely no idea what I'm doing.
+            ANYWAY
+
+            LET ME COUNT
+                FIRST "Buy milk"
+                ANOTHER "Learn Rust"
+                FINALLY "Question my life choices"
+            I LOST COUNT
+
+            MOVING ON
+
+            SHOUT "This is important!"
+            WHISPER "Terms and conditions apply."
+        THAT'S ALL
+    HANDS OFF
+
+    ALSO "Words to use"
+
+    LET ME COUNT
+        FIRST “OH DEAR starts a page and THAT'S ALL ends it.”
+        ANOTHER “LISTEN UP "..." is a heading, and ALSO "..." a smaller one.”
+        ANOTHER “BY THE WAY starts a paragraph and ANYWAY ends it. TAKE A BREATH starts a new line.”
+        ANOTHER “SHOUT "..." matters. WHISPER "..." hopes nobody reads it.”
+        ANOTHER “GO AWAY "address" AS "words" is a link. LOOK AT THIS "address" is a picture.”
+        ANOTHER “LET ME COUNT starts a list of FIRST "...", ANOTHER "..." and FINALLY "...", and I LOST COUNT ends it.”
+        ANOTHER “HERE'S THE THING opens a box and NEVERMIND closes it. MOVING ON draws a line. PRESS ME "..." is a button.”
+        ANOTHER “MAKE IT PRETTY styles the page, up to STOP IT. BUT at the end of a line styles that one thing, up to ENOUGH.”
+        ANOTHER “The styles: BACKGROUND, INK, ANGRIER, DRESS CODE, LOUDER, GIVE ME SOME SPACE and STAND IN THE MIDDLE.”
+        FINALLY “NOBODY CARES starts a line that is ignored.”
+    I LOST COUNT
+
+    GO AWAY "tutorial.mess" AS "The tutorial explains every one of them"
+THAT'S ALL

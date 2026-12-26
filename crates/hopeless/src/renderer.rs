@@ -2,19 +2,33 @@
 //!
 //! Every word that came from the document is escaped on its way out, and no
 //! script, frame or form is ever written, so an rHTML page can do less than
-//! an HTML page from the same site, never more.
+//! an HTML page from the same site, never more. The one thing a reader can
+//! type into is the box of YOUR TURN, and what is typed there goes nowhere:
+//! the page has no way to send it, and RustyJoe only draws it.
 
 use crate::ast::{Document, Inline, Node};
 use crate::insults::Complaint;
 use crate::styles::Style;
 
-/// The few rules every page gets. The last ones dress the list of complaints,
-/// which keeps its own look whatever the page says about itself.
+/// The few rules every page gets. The first ones after the picture's dress
+/// the list of complaints, which keeps its own look whatever the page says
+/// about itself. The rest lay out YOUR TURN: the box to write in on the left,
+/// and on the right its result, which starts from a clean sheet as a page of
+/// its own would, and whose links lead nowhere.
 const HOUSE_RULES: &str = "img{max-width:100%}\
     .damage-control{margin:32px 0 0;padding:12px 16px;border:3px solid #211c19;\
     background:#f7f5f1;color:#211c19;font:14px/1.5 ui-monospace,Menlo,monospace;text-align:left}\
     .damage-control strong{color:#a32a1c}\
-    .damage-control ul{margin:8px 0 0;padding:0 0 0 20px}";
+    .damage-control ul{margin:8px 0 0;padding:0 0 0 20px}\
+    .composer{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}\
+    .composer-source,.composer-result{box-sizing:border-box;width:100%;height:70vh;\
+    min-height:320px;margin:0;border:3px solid #211c19;overflow:auto}\
+    .composer-source{padding:12px;resize:none;background:#211c19;color:#f7f5f1;\
+    font:13px/1.5 ui-monospace,Menlo,monospace;tab-size:4}\
+    .composer-result{background:#fff;color:#000;font:16px/normal Times,serif;text-align:left}\
+    .composer-page{box-sizing:border-box;min-height:100%;padding:8px}\
+    .composer-result a{pointer-events:none}";
+
 
 /// The inside of the page's `<html>` element: its head and its body.
 pub fn render(document: &Document, complaints: &[Complaint]) -> String {
@@ -29,16 +43,36 @@ pub fn render(document: &Document, complaints: &[Complaint]) -> String {
     }
     out.push_str("</style></head>\n<body>\n");
     nodes(&mut out, &document.body);
-    if !complaints.is_empty() {
-        out.push_str("<aside class=\"damage-control\"><strong>Damage Control</strong><ul>");
-        for complaint in complaints {
-            let (line, insult) = (complaint.line, complaint.insult.text());
-            out.push_str(&format!("<li>Line {line}: {}</li>", escape(insult)));
-        }
-        out.push_str("</ul></aside>\n");
-    }
+    damage_control(&mut out, complaints);
     out.push_str("</body>");
     out
+}
+
+/// A document as a piece of another page: what the result of a YOUR TURN box
+/// holds. It has no head, so its title is dropped, and the style it gives
+/// its page goes on the piece itself.
+pub fn piece(document: &Document, complaints: &[Complaint]) -> String {
+    let mut out = format!(
+        "<div class=\"composer-page\"{}>\n",
+        styled(&document.style.block_css())
+    );
+    nodes(&mut out, &document.body);
+    damage_control(&mut out, complaints);
+    out.push_str("</div>");
+    out
+}
+
+/// The list of complaints that ends a page, if there are any.
+fn damage_control(out: &mut String, complaints: &[Complaint]) {
+    if complaints.is_empty() {
+        return;
+    }
+    out.push_str("<aside class=\"damage-control\"><strong>Damage Control</strong><ul>");
+    for complaint in complaints {
+        let (line, insult) = (complaint.line, complaint.insult.text());
+        out.push_str(&format!("<li>Line {line}: {}</li>", escape(insult)));
+    }
+    out.push_str("</ul></aside>\n");
 }
 
 fn nodes(out: &mut String, nodes: &[Node]) {
@@ -74,6 +108,20 @@ fn nodes(out: &mut String, nodes: &[Node]) {
                     out.push_str(&format!("<li{}>{}</li>", styled(&css), escape(text)));
                 }
                 out.push_str("</ol>");
+            }
+            // The box holds the text as text. Its result is drawn here once,
+            // from that text, and RustyJoe draws it again as the text changes.
+            Node::Composer { starter, style } => {
+                out.push_str(&format!(
+                    "<div class=\"composer\"{}>\
+                     <textarea class=\"composer-source\" spellcheck=\"false\" \
+                     aria-label=\"Write rHTML here\">{}</textarea>\
+                     <div class=\"composer-result\" aria-label=\"What RustyJoe makes of it\">{}</div>\
+                     </div>",
+                    styled(&style.block_css()),
+                    escape(starter),
+                    crate::preview(starter)
+                ));
             }
             Node::Rule => out.push_str("<hr>"),
             // On a line of its own. Only that line can stand in the middle.

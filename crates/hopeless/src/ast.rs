@@ -29,6 +29,9 @@ pub enum Node {
         items: Vec<(String, Style)>,
         style: Style,
     },
+    /// YOUR TURN ... HANDS OFF: a box to write rHTML in, which starts out
+    /// holding `starter`, and beside it what that rHTML comes to.
+    Composer { starter: String, style: Style },
     /// MOVING ON.
     Rule,
     /// One of the pieces below, said outside a paragraph.
@@ -67,6 +70,23 @@ pub enum Inline {
     },
     /// TAKE A BREATH.
     Break,
+}
+
+impl Document {
+    /// How many YOUR TURN boxes the page has.
+    pub fn composers(&self) -> usize {
+        fn count(nodes: &[Node]) -> usize {
+            nodes
+                .iter()
+                .map(|node| match node {
+                    Node::Composer { .. } => 1,
+                    Node::Container { children, .. } => count(children),
+                    _ => 0,
+                })
+                .sum()
+        }
+        count(&self.body)
+    }
 }
 
 impl Inline {

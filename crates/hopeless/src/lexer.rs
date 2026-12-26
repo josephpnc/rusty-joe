@@ -26,6 +26,8 @@ pub enum Instruction {
     Another,
     Finally,
     ILostCount,
+    YourTurn,
+    HandsOff,
     MakeItPretty,
     StopIt,
     Enough,
@@ -42,7 +44,7 @@ use Instruction::*;
 
 /// The instructions as they are written. None is the start of another, since
 /// a match must end at a space or at the end of the line.
-const SPELLINGS: [(&str, Instruction); 32] = [
+const SPELLINGS: [(&str, Instruction); 34] = [
     ("OH DEAR", OhDear),
     ("THAT'S ALL", ThatsAll),
     ("CALL ME", CallMe),
@@ -65,6 +67,8 @@ const SPELLINGS: [(&str, Instruction); 32] = [
     ("ANOTHER", Another),
     ("FINALLY", Finally),
     ("I LOST COUNT", ILostCount),
+    ("YOUR TURN", YourTurn),
+    ("HANDS OFF", HandsOff),
     ("MAKE IT PRETTY", MakeItPretty),
     ("STOP IT", StopIt),
     ("ENOUGH", Enough),

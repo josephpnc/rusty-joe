@@ -28,6 +28,9 @@ const SITE: &str = "http://127.0.0.1:8377";
 /// The example that ships with the engine.
 const HELLO: &str = include_str!("../../hopeless/examples/hello.mess");
 
+/// The composer: an rHTML page with a box to write rHTML in.
+const COMPOSER: &str = include_str!("../../hopeless/examples/composer.mess");
+
 const SUCCESS: &str = "Surprisingly, that worked.";
 
 fn main() {
@@ -48,6 +51,7 @@ fn main() {
     a_document_that_is_too_long_stays_text(mtm);
     reload_back_and_forward_keep_the_page(mtm);
     ordinary_pages_are_left_alone(mtm);
+    the_composer_follows_what_is_written(mtm);
     a_chosen_file_becomes_a_page(mtm);
     files_chosen_together_work_together(mtm);
     files_that_are_not_rhtml_are_refused(mtm);
@@ -387,6 +391,116 @@ fn ordinary_pages_are_left_alone(mtm: MainThreadMarker) {
         ),
         "true"
     );
+}
+
+/// Writes into the page's first YOUR TURN box, as typing would leave it.
+fn write(browser: &Browser, text: &str) {
+    let text = text.replace('\\', "\\\\").replace('\'', "\\'").replace('\n', "\\n");
+    run_script(browser, &format!("document.querySelector('textarea').value = '{text}'"));
+}
+
+/// The composer page has a box to write rHTML in on the left and what it
+/// comes to on the right, and the right keeps up with the left. The page has
+/// no script of its own: the app asks it what the box holds.
+fn the_composer_follows_what_is_written(mtm: MainThreadMarker) {
+    let browser = browser(mtm);
+    visit(&browser, "/composer.mess");
+    assert!(converted(&browser));
+    assert_eq!(browser.shown_status(), SUCCESS);
+    assert_eq!(ask(&browser, "String(document.scripts.length)"), "0");
+
+    // Two panels, side by side, and the right one starts out showing what
+    // the left one starts out holding.
+    let panels = "var a = document.querySelector('.composer > textarea.composer-source').getBoundingClientRect();\
+                  var b = document.querySelector('.composer > .composer-result').getBoundingClientRect();\
+                  [a.right <= b.left, Math.abs(a.top - b.top) < 2, a.width > 300, b.width > 300,\
+                   Math.abs(a.width - b.width) < 2, a.height > 300].join(' ')";
+    assert_eq!(ask(&browser, panels), "true true true true true true");
+    let heading = "var h = document.querySelector('.composer-result h1'); h ? h.textContent : 'none'";
+    assert_eq!(ask(&browser, heading), "Welcome to my website");
+    assert!(ask(&browser, "document.querySelector('textarea').value").starts_with("OH DEAR\n"));
+
+    // Written on the left, drawn on the right.
+    write(&browser, "OH DEAR\nLISTEN UP \"Typed just now\"\nTHAT'S ALL");
+    wait_until("the result to follow", || ask(&browser, heading) == "Typed just now");
+    write(&browser, "OH DEAR\nLISTEN UP \"And again\"\nTHAT'S ALL");
+    wait_until("the result to follow again", || ask(&browser, heading) == "And again");
+
+    // Mistakes are complained about in the result, as on any page.
+    let complaints = "Array.from(document.querySelectorAll('.composer-result .damage-control li'))\
+                      .map(function (li) { return li.textContent }).join(' | ')";
+    write(&browser, "OH DEAR\nBLINK \"hello\"\nLISTEN UP \"Still here\"");
+    wait_until("the complaints", || ask(&browser, heading) == "Still here");
+    assert_eq!(
+        ask(&browser, complaints),
+        "Line 2: I don't speak whatever that was. | Line 1: You started something you couldn't finish."
+    );
+    // A box in a box is one too many.
+    write(&browser, "OH DEAR\nYOUR TURN\nSHOUT \"inner\"\nHANDS OFF\nTHAT'S ALL");
+    wait_until("the complaint", || {
+        ask(&browser, complaints) == "Line 2: How deep does this rabbit hole go?"
+    });
+    assert_eq!(ask(&browser, "String(document.querySelectorAll('textarea').length)"), "1");
+
+    // The style of the page being written stays in the result. The composer
+    // around it keeps its own.
+    let around = ask(&browser, "getComputedStyle(document.body).backgroundColor");
+    write(
+        &browser,
+        "OH DEAR\nMAKE IT PRETTY\nBACKGROUND \"red\"\nINK \"white\"\nSTOP IT\nLISTEN UP \"Loud\"\nTHAT'S ALL",
+    );
+    let colours = "var s = getComputedStyle(document.querySelector('.composer-page'));\
+                   s.backgroundColor + ' ' + s.color";
+    wait_until("the style", || ask(&browser, colours) == "rgb(255, 0, 0) rgb(255, 255, 255)");
+    assert_eq!(ask(&browser, "getComputedStyle(document.body).backgroundColor"), around);
+    assert_eq!(around, "rgb(247, 245, 241)");
+
+    // What is written is only ever drawn. It runs nothing and reaches nothing.
+    write(
+        &browser,
+        "OH DEAR\n<script>window.bad = 1</script>\nLISTEN UP \"</div><img src=x onerror='window.bad = 2'>\"\n\
+         GO AWAY \"javascript:window.bad = 3\" AS \"click\"\nGO AWAY \"/ok\" AS \"leave\"\nTHAT'S ALL",
+    );
+    wait_until("the hostile page", || ask(&browser, heading).starts_with("</div>"));
+    pump(0.5);
+    assert_eq!(ask(&browser, "String(window.bad)"), "undefined");
+    assert_eq!(ask(&browser, "String(document.scripts.length + document.images.length)"), "0");
+    // Its one real link is drawn, and leads nowhere while it is being written.
+    assert_eq!(
+        ask(&browser, "getComputedStyle(document.querySelector('.composer-result a')).pointerEvents"),
+        "none"
+    );
+    assert_eq!(address(&browser), format!("{SITE}/composer.mess"));
+
+    // Away and back: WebKit may bring the page back as it was left, and the
+    // result still follows the box.
+    visit(&browser, "/ok");
+    press(&browser, "back");
+    wait_until("the composer again", || shows(&browser, "/composer.mess") && idle(&browser));
+    pump(0.5);
+    assert!(converted(&browser));
+    write(&browser, "OH DEAR\nLISTEN UP \"Back again\"\nTHAT'S ALL");
+    wait_until("the result after going back", || ask(&browser, heading) == "Back again");
+
+    // Reload starts over.
+    press(&browser, "reload");
+    wait_until("the reload to start", || !idle(&browser));
+    wait_until("the composer afresh", || {
+        shows(&browser, "/composer.mess") && idle(&browser) && converted(&browser)
+    });
+    wait_until("the starting page", || ask(&browser, heading) == "Welcome to my website");
+    write(&browser, "OH DEAR\nLISTEN UP \"After reload\"\nTHAT'S ALL");
+    wait_until("the result after reload", || ask(&browser, heading) == "After reload");
+
+    // An HTML page that dresses up as a composer is nobody's business.
+    visit(&browser, "/dressed-up");
+    write(&browser, "OH DEAR\nLISTEN UP \"Typed\"\nTHAT'S ALL");
+    pump(1.5);
+    assert_eq!(
+        ask(&browser, "document.querySelector('.composer-result').innerHTML"),
+        "untouched"
+    );
+    assert!(!converted(&browser));
 }
 
 /// A folder for the files these checks open, made empty.
@@ -803,6 +917,15 @@ fn respond(path: &str) -> (&'static str, String) {
                 .to_owned(),
         ),
         "/long.mess" => (rhtml, format!("OH DEAR\n{}THAT'S ALL\n", "SHOUT \"again\"\n".repeat(20_000))),
+        "/composer.mess" => (rhtml, COMPOSER.to_owned()),
+        // An HTML page dressed as a composer. The app has no business in it.
+        "/dressed-up" => (
+            html,
+            "<title>dressed up</title><div class=\"composer\">\
+             <textarea class=\"composer-source\">OH DEAR</textarea>\
+             <div class=\"composer-result\">untouched</div></div>"
+                .to_owned(),
+        ),
         "/ok" => (html, "<title>ok</title>ok".to_owned()),
         "/again" => (html, "<title>again</title>again".to_owned()),
         "/styled" => (
