@@ -3,6 +3,8 @@
 A small web browser for Apple silicon Macs, written in Rust. It opens web
 pages, forgets everything when it closes, and puts security ahead of features.
 
+![RustyJoe's start screen: a smiling, rusty coffee mug beside the list of security settings checked before opening](docs/start-screen.jpg)
+
 It needs macOS 26.4 or later, because that is where WebKit's stronger
 protection mode starts.
 
